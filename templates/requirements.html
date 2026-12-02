@@ -53,7 +53,7 @@
           <tr><td>Processor</td><td>2 cores / 4 threads</td></tr>
           <tr><td>Memory</td><td>8 GB RAM</td></tr>
           <tr><td>Graphics</td><td>DirectX 12-capable GPU for DirectML. CPU fallback works but is much slower.</td></tr>
-          <tr><td>Disk</td><td>4 GB free for the app, FFmpeg, and InSwapper weights. Local model checkouts and weights add more.</td></tr>
+          <tr><td>Disk</td><td>4 GB free for the app and camera. Installed runtimes, engine weights, and checkouts add more.</td></tr>
           <tr><td>Camera</td><td>Any DirectShow webcam</td></tr>
           <tr><td>Audio</td><td>Any Windows playback device. VB-CABLE is required only for the virtual microphone.</td></tr>
           <tr><td>Internet</td><td>Required for activation and cloud JoyAI. Also required the first time local model weights are downloaded.</td></tr>
@@ -86,12 +86,13 @@
         </thead>
         <tbody>
           <tr><td>DSP voice effects</td><td>CPU, bundled</td><td>Pitch, robot, radio, and echo. No Python or model download.</td></tr>
-          <tr><td>MeanVC2</td><td>CPU</td><td>4+ cores recommended. The 120 ms model is near real time on a modern laptop and slower on low-power 2-core CPUs.</td></tr>
+          <tr><td>MeanVC2</td><td>CPU</td><td>4+ cores recommended. Models downloads the checkout and both checkpoints. The 120 ms model is near real time on a modern laptop and slower on low-power 2-core CPUs.</td></tr>
           <tr><td>Seed-VC</td><td>NVIDIA CUDA GPU (MPS on Apple)</td><td>The XLS-R checkpoint alone is about 1.27 GB before dependencies. CPU inference is not real-time.</td></tr>
-          <tr><td>Beatrice 2</td><td>CPU or GPU via VST3</td><td>You supply the official Beatrice 2 VST3 and a model pack.</td></tr>
-          <tr><td>LivePortrait</td><td>DirectX 12 GPU (DirectML)</td><td>Integrated DX12 GPUs work at low frame rates. A discrete GPU is recommended for live avatars.</td></tr>
+          <tr><td>Beatrice 2</td><td>CPU or GPU via VST3</td><td>Beatrice 2 is free to use. Models downloads the official VST3 and model pack directly from the vendor and writes their paths.</td></tr>
+          <tr><td>LivePortrait</td><td>DirectX 12 GPU (DirectML)</td><td>Models downloads the public ONNX exports and InsightFace detector. Integrated DX12 GPUs work at low frame rates; a discrete GPU is recommended for live avatars.</td></tr>
           <tr><td>InSwapper</td><td>DirectX 12 GPU (DirectML)</td><td>About 694 MB of weights. A recommended desktop targets roughly 5 fps at 640x360.</td></tr>
-          <tr><td>MuseTalk / Wav2Lip</td><td>GPU recommended</td><td>Python workers with separate checkouts and weights. Not bundled with the app.</td></tr>
+          <tr><td>Wav2Lip</td><td>GPU recommended</td><td>Models downloads the official GAN checkpoint, but per-frame streaming is still being wired. Wav2Lip's licence limits it to personal, research, and non-commercial use.</td></tr>
+          <tr><td>MuseTalk</td><td>GPU recommended</td><td>The worker is installed, but inference is not wired yet. Its weights must be downloaded from upstream for now.</td></tr>
         </tbody>
       </table>
     </div>
@@ -104,24 +105,30 @@
     </div>
 
     <div class="panel mt-3">
-      <h2>What the app does not bundle</h2>
+      <h2>What is included, and what the app installs for you</h2>
       <p class="lead">
-        The Windows download is the studio app itself. Local engines are added
-        separately:
+        The Windows setup includes the studio app, its Python worker scripts,
+        and the Moonlight Studio Camera driver. Everything else is installed
+        from inside the app, so you do not need to run scripts or create
+        virtual environments by hand:
       </p>
       <ul>
-        <li><strong>Model weights and checkouts</strong> for MeanVC2, Seed-VC, Beatrice 2, LivePortrait, InSwapper, MuseTalk, and Wav2Lip. These are downloaded from their upstream projects and can total several GB each.</li>
-        <li><strong>Python 3.10</strong> and the per-engine packages, including a CUDA-matched PyTorch build when a GPU is used. The app can launch the Python installer, but it does not create or manage a virtual environment for you.</li>
-        <li><strong>FFmpeg</strong>, which is needed for camera and microphone capture. The first-run dialog can install it with winget.</li>
-        <li><strong>VB-CABLE</strong>, which is needed only when other apps must see Moonlight as a microphone. Install it from VB-Audio.</li>
-        <li><strong>The Moonlight Studio Camera driver</strong>, which must be registered on each 64-bit Windows PC before other apps can select it.</li>
+        <li><strong>Python and FFmpeg</strong>: a compatible Python already on the PC (3.10–3.12) is used automatically, so most users do not download a runtime at all. The portable 3.11 build is a fallback and is needed for the Wav2Lip/MuseTalk pins. FFmpeg is a catalog entry in Models.</li>
+        <li><strong>Engine weights and checkouts</strong> for MeanVC2, Seed-VC, Beatrice 2, LivePortrait, InSwapper, MuseTalk, and Wav2Lip. Models downloads Seed-VC, MeanVC2, Wav2Lip, LivePortrait, the face tracker, InSwapper, and both Beatrice 2 packages from pinned URLs and writes the settings path for you. MuseTalk is the only engine whose inference is not wired yet, so its weights still come from upstream.</li>
+        <li><strong>One Python environment per engine</strong>, created and removed by Models. Each environment installs only that engine's packages, so conflicting version pins in one engine cannot break another.</li>
+        <li><strong>VB-CABLE</strong>, needed only when other apps must see Moonlight as a microphone. The setup dialog and the Models tab download the official driver and open its signed installer; Windows asks for administrator approval, and you reboot once.</li>
       </ul>
       <p>
-        The one-time setup dialog checks your Windows version, processor,
-        memory, free disk, GPU, FFmpeg, Python, and VB-CABLE. It can launch
-        installers for FFmpeg, Python, and VB-CABLE. It does not download model
-        weights or write model paths; choose those in Voice Studio after the
-        checkout and weights are in place.
+        MuseTalk still requires you to obtain the files yourself because its
+        inference is not wired into the app yet. Beatrice 2's vendor terms
+        prohibit redistributing the plugin and model files, so Models downloads
+        them from the vendor into your own install instead of bundling them.
+        Wav2Lip is downloaded for you, but its own licence limits it to
+        personal, research, and non-commercial use. The one-time setup dialog
+        checks Windows, processor, memory, disk, GPU, FFmpeg, Python, and
+        VB-CABLE;
+        the Models tab handles engines, runtimes, and their Python
+        environments.
       </p>
     </div>
 
