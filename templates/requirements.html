@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}System requirements - Moonlight Studio{% endblock %}
+{% block description %}Minimum and recommended PC requirements for Moonlight Studio. Cloud JoyAI needs only Windows and a stable connection; local AI models need more RAM, disk, and ideally a GPU.{% endblock %}
+
+{% block content %}
+<section class="page">
+  <div class="container">
+    <div class="section-head">
+      <span class="eyebrow">System requirements</span>
+      <h1 class="mt-2">Run on the cloud, or on your own machine.</h1>
+      <p class="lead">
+        Moonlight Studio has two very different footprints. The cloud JoyAI
+        engine only needs Windows and a stable internet connection. The local
+        avatar and voice models run on your PC and need more memory, disk, and
+        ideally a GPU.
+      </p>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>Cloud (JoyAI)</h3>
+        <p>
+          Windows 10/11 x64, 8 GB RAM, and stable broadband. Frames are
+          processed on our GPU, so your PC only captures, previews, and plays
+          back the result.
+        </p>
+      </div>
+      <div class="card">
+        <h3>Local voice</h3>
+        <p>
+          DSP effects run on any CPU. MeanVC2 runs on the CPU with 4+ cores
+          recommended. Seed-VC needs a CUDA GPU for real-time conversion.
+        </p>
+      </div>
+      <div class="card">
+        <h3>Local avatar</h3>
+        <p>
+          LivePortrait and InSwapper use DirectX 12 (DirectML). Integrated GPUs
+          work at lower frame rates; a discrete GPU is recommended for live
+          output.
+        </p>
+      </div>
+    </div>
+
+    <h2 class="mt-3">Minimum to run the app</h2>
+    <div class="req-table-wrap">
+      <table class="req-table">
+        <thead>
+          <tr><th>Component</th><th>Minimum</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Operating system</td><td>Windows 10 22H2 (build 19045) or Windows 11, 64-bit</td></tr>
+          <tr><td>Processor</td><td>2 cores / 4 threads</td></tr>
+          <tr><td>Memory</td><td>8 GB RAM</td></tr>
+          <tr><td>Graphics</td><td>DirectX 12-capable GPU for DirectML. CPU fallback works but is much slower.</td></tr>
+          <tr><td>Disk</td><td>4 GB free for the app, FFmpeg, and InSwapper weights. Local model checkouts and weights add more.</td></tr>
+          <tr><td>Camera</td><td>Any DirectShow webcam</td></tr>
+          <tr><td>Audio</td><td>Any Windows playback device. VB-CABLE is required only for the virtual microphone.</td></tr>
+          <tr><td>Internet</td><td>Required for activation and cloud JoyAI. Also required the first time local model weights are downloaded.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Cloud or local: what changes</h2>
+    <div class="req-table-wrap">
+      <table class="req-table">
+        <thead>
+          <tr><th></th><th>Cloud (JoyAI)</th><th>Local models</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Processor</td><td>Any 2 cores / 4 threads</td><td>4+ cores recommended</td></tr>
+          <tr><td>Memory</td><td>8 GB</td><td>8 GB minimum, 16 GB recommended</td></tr>
+          <tr><td>Graphics</td><td>Not required</td><td>DirectX 12 GPU recommended; NVIDIA CUDA required for Seed-VC real-time</td></tr>
+          <tr><td>Disk</td><td>About 4 GB</td><td>20-40 GB or more, depending on installed engines</td></tr>
+          <tr><td>Internet</td><td>Stable broadband during every session</td><td>Needed for install and model downloads; inference runs offline</td></tr>
+          <tr><td>Where processing happens</td><td>Our cloud GPU</td><td>Your PC</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Local engine requirements</h2>
+    <div class="req-table-wrap">
+      <table class="req-table">
+        <thead>
+          <tr><th>Engine</th><th>Runs on</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>DSP voice effects</td><td>CPU, bundled</td><td>Pitch, robot, radio, and echo. No Python or model download.</td></tr>
+          <tr><td>MeanVC2</td><td>CPU</td><td>4+ cores recommended. The 120 ms model is near real time on a modern laptop and slower on low-power 2-core CPUs.</td></tr>
+          <tr><td>Seed-VC</td><td>NVIDIA CUDA GPU (MPS on Apple)</td><td>The XLS-R checkpoint alone is about 1.27 GB before dependencies. CPU inference is not real-time.</td></tr>
+          <tr><td>Beatrice 2</td><td>CPU or GPU via VST3</td><td>You supply the official Beatrice 2 VST3 and a model pack.</td></tr>
+          <tr><td>LivePortrait</td><td>DirectX 12 GPU (DirectML)</td><td>Integrated DX12 GPUs work at low frame rates. A discrete GPU is recommended for live avatars.</td></tr>
+          <tr><td>InSwapper</td><td>DirectX 12 GPU (DirectML)</td><td>About 694 MB of weights. A recommended desktop targets roughly 5 fps at 640x360.</td></tr>
+          <tr><td>MuseTalk / Wav2Lip</td><td>GPU recommended</td><td>Python workers with separate checkouts and weights. Not bundled with the app.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="notice info mt-3">
+      <strong>Guidance, not a guarantee.</strong> The measured floor is a
+      2-core / 4-thread laptop with integrated graphics. Faster GPUs are the
+      single biggest improvement for avatar and Seed-VC models. Verify
+      performance on your target machine before relying on it for a paid call.
+    </div>
+
+    <div class="panel mt-3">
+      <h2>What the app does not bundle</h2>
+      <p class="lead">
+        The Windows download is the studio app itself. Local engines are added
+        separately:
+      </p>
+      <ul>
+        <li><strong>Model weights and checkouts</strong> for MeanVC2, Seed-VC, Beatrice 2, LivePortrait, InSwapper, MuseTalk, and Wav2Lip. These are downloaded from their upstream projects and can total several GB each.</li>
+        <li><strong>Python 3.10</strong> and the per-engine packages, including a CUDA-matched PyTorch build when a GPU is used. The app can launch the Python installer, but it does not create or manage a virtual environment for you.</li>
+        <li><strong>FFmpeg</strong>, which is needed for camera and microphone capture. The first-run dialog can install it with winget.</li>
+        <li><strong>VB-CABLE</strong>, which is needed only when other apps must see Moonlight as a microphone. Install it from VB-Audio.</li>
+        <li><strong>The Moonlight Studio Camera driver</strong>, which must be registered on each 64-bit Windows PC before other apps can select it.</li>
+      </ul>
+      <p>
+        The one-time setup dialog checks your Windows version, processor,
+        memory, free disk, GPU, FFmpeg, Python, and VB-CABLE. It can launch
+        installers for FFmpeg, Python, and VB-CABLE. It does not download model
+        weights or write model paths; choose those in Voice Studio after the
+        checkout and weights are in place.
+      </p>
+    </div>
+
+    <p class="mt-3">
+      <a class="btn btn-primary" href="/pricing">View plans and pricing</a>
+      <a class="btn btn-secondary" href="/activate">Activate your code</a>
+    </p>
+  </div>
+</section>
+{% endblock %}

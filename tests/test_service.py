@@ -352,6 +352,233 @@ class ServiceTest(unittest.TestCase):
         with self.assertRaises(LicenseError):
             self.service.check_rate_limit(scope="test", key="a", limit=1)
 
+    # ---------------------------------------------------------- cloud minutes
+    def _activate(self, plan_id: str, device_id: str = "device-a"):
+        order, _ = self._paid_order(plan_id=plan_id)
+        return self.service.activate(
+            code=self.service.code_for_order(order), device_id=device_id
+        )
+
+    def _age_session(self, session_id: str, seconds: int) -> None:
+        with self.database.connect() as connection:
+            connection.execute(
+                "UPDATE cloud_sessions SET last_seen_at = ? WHERE id = ?",
+                (iso(utcnow() - timedelta(seconds=seconds)), session_id),
+            )
+            connection.commit()
+
+    def _cloud_columns(self) -> dict[str, int]:
+        with self.database.connect() as connection:
+            used = connection.execute(
+                "SELECT COALESCE(SUM(seconds), 0) AS total FROM cloud_usage"
+            ).fetchone()["total"]
+            reserved = connection.execute(
+                "SELECT COALESCE(SUM(reserved_seconds), 0) AS total "
+                "FROM cloud_sessions WHERE status = 'active'"
+            ).fetchone()["total"]
+        return {"used": int(used), "reserved": int(reserved)}
+
+    def test_starter_plan_cannot_start_a_cloud_session(self) -> None:
+        activated = self._activate("starter")
+        with self.assertRaises(LicenseError) as raised:
+            self.service.start_cloud_session(
+                token=activated["token"],
+                device_id="device-a",
+                session_id="session-1",
+            )
+        self.assertEqual(raised.exception.code, "cloud_not_included")
+
+    def test_cloud_session_reserves_charges_and_commits_once(self) -> None:
+        activated = self._activate("creator")
+        started = self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="session-1",
+        )
+        self.assertTrue(started["active"])
+        self.assertEqual(started["limitSeconds"], 60 * 60)
+        self.assertEqual(started["remainingSeconds"], 60 * 60)
+
+        self._age_session("session-1", 90)
+        heartbeat = self.service.heartbeat_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="session-1",
+        )
+        self.assertEqual(heartbeat["reservedSeconds"], 90)
+        self.assertEqual(heartbeat["usedSeconds"], 0)
+        self.assertEqual(heartbeat["remainingSeconds"], 60 * 60 - 90)
+
+        ended = self.service.end_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="session-1",
+        )
+        self.assertFalse(ended["active"])
+        self.assertEqual(ended["usedSeconds"], 90)
+        self.assertEqual(ended["remainingSeconds"], 60 * 60 - 90)
+        self.assertEqual(self._cloud_columns(), {"used": 90, "reserved": 0})
+
+        # Ending again (a retried request) must not charge the 90 seconds twice.
+        again = self.service.end_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="session-1",
+        )
+        self.assertEqual(again["usedSeconds"], 90)
+        self.assertEqual(self._cloud_columns(), {"used": 90, "reserved": 0})
+
+    def test_cloud_session_start_is_idempotent_for_the_same_device(self) -> None:
+        activated = self._activate("creator")
+        first = self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="session-1",
+        )
+        second = self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="session-1",
+        )
+        self.assertEqual(first["sessionId"], second["sessionId"])
+        self.assertEqual(self._cloud_columns()["reserved"], 0)
+
+    def test_cloud_session_id_cannot_be_stolen_by_another_device(self) -> None:
+        order, _ = self._paid_order(plan_id="creator")
+        code = self.service.code_for_order(order)
+        first = self.service.activate(code=code, device_id="device-a")
+        second = self.service.activate(code=code, device_id="device-b")
+        self.service.start_cloud_session(
+            token=first["token"],
+            device_id="device-a",
+            session_id="shared-id",
+        )
+        with self.assertRaises(LicenseError) as raised:
+            self.service.start_cloud_session(
+                token=second["token"],
+                device_id="device-b",
+                session_id="shared-id",
+            )
+        self.assertEqual(raised.exception.code, "session_conflict")
+
+    def _set_session_reserved(self, session_id: str, seconds: int) -> None:
+        with self.database.connect() as connection:
+            connection.execute(
+                "UPDATE cloud_sessions SET reserved_seconds = ?, last_seen_at = ? "
+                "WHERE id = ?",
+                (seconds, iso(utcnow()), session_id),
+            )
+            connection.commit()
+
+    def test_concurrent_cloud_sessions_cannot_overspend(self) -> None:
+        order, _ = self._paid_order(plan_id="creator")
+        code = self.service.code_for_order(order)
+        first = self.service.activate(code=code, device_id="device-a")
+        second = self.service.activate(code=code, device_id="device-b")
+        self.service.start_cloud_session(
+            token=first["token"], device_id="device-a", session_id="a"
+        )
+        self.service.start_cloud_session(
+            token=second["token"], device_id="device-b", session_id="b"
+        )
+
+        # Session A has already reserved all but 100 seconds of the monthly
+        # allowance. Session B's next heartbeat may only take the remainder.
+        self._set_session_reserved("a", 3500)
+        self._age_session("b", 100)
+        charge_b = self.service.heartbeat_cloud_session(
+            token=second["token"], device_id="device-b", session_id="b"
+        )
+        self.assertEqual(charge_b["reservedSeconds"], 3600)
+        self.assertTrue(charge_b["exhausted"])
+        self.assertEqual(
+            charge_b["usedSeconds"] + charge_b["reservedSeconds"], 60 * 60
+        )
+        self.assertEqual(charge_b["remainingSeconds"], 0)
+        self.assertEqual(self._cloud_columns(), {"used": 0, "reserved": 3600})
+
+        self.service.end_cloud_session(
+            token=first["token"], device_id="device-a", session_id="a"
+        )
+        self.service.end_cloud_session(
+            token=second["token"], device_id="device-b", session_id="b"
+        )
+        self.assertEqual(self._cloud_columns(), {"used": 3600, "reserved": 0})
+
+        with self.assertRaises(LicenseError) as raised:
+            self.service.start_cloud_session(
+                token=first["token"], device_id="device-a", session_id="later"
+            )
+        self.assertEqual(raised.exception.code, "cloud_exhausted")
+
+    def test_stale_cloud_session_is_reaped_and_committed_once(self) -> None:
+        activated = self._activate("creator")
+        self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="stale",
+        )
+        self._age_session("stale", 30)
+        self.service.heartbeat_cloud_session(
+            token=activated["token"], device_id="device-a", session_id="stale"
+        )
+        # No heartbeat for far longer than the stale window: the next request
+        # commits the reservation and closes the row exactly once.
+        self._age_session("stale", 600)
+        state = self.service.validate_gateway_entitlement(
+            token=activated["token"], device_id="device-a"
+        )
+        self.assertEqual(state["usedSeconds"], 30)
+        self.assertEqual(state["reservedSeconds"], 0)
+        self.assertEqual(state["remainingSeconds"], 60 * 60 - 30)
+
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT status, reserved_seconds FROM cloud_sessions "
+                "WHERE id = 'stale'"
+            ).fetchone()
+        self.assertEqual(row["status"], "closed")
+        self.assertEqual(row["reserved_seconds"], 0)
+
+    def test_gateway_validation_rejects_revoked_and_expired_entitlements(self) -> None:
+        activated = self._activate("creator")
+        with self.database.connect() as connection:
+            connection.execute(
+                "UPDATE entitlements SET status = 'revoked' WHERE id = ?",
+                (activated["entitlement"]["id"],),
+            )
+            connection.commit()
+        with self.assertRaises(LicenseError) as revoked:
+            self.service.validate_gateway_entitlement(
+                token=activated["token"], device_id="device-a"
+            )
+        self.assertEqual(revoked.exception.code, "revoked")
+
+        # Re-activate a fresh code and expire it after signing.
+        expired = self._activate("creator", device_id="device-b")
+        with self.database.connect() as connection:
+            connection.execute(
+                "UPDATE entitlements SET expires_at = ? WHERE id = ?",
+                (
+                    iso(utcnow() - timedelta(seconds=1)),
+                    expired["entitlement"]["id"],
+                ),
+            )
+            connection.commit()
+        with self.assertRaises(LicenseError) as raised:
+            self.service.validate_gateway_entitlement(
+                token=expired["token"], device_id="device-b"
+            )
+        self.assertIn(raised.exception.code, {"expired", "invalid_token"})
+
+    def test_gateway_validation_rejects_a_different_device(self) -> None:
+        activated = self._activate("creator")
+        with self.assertRaises(LicenseError) as raised:
+            self.service.validate_gateway_entitlement(
+                token=activated["token"], device_id="device-b"
+            )
+        self.assertEqual(raised.exception.code, "device_mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()

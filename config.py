@@ -64,10 +64,19 @@ class Settings:
     license_secret: str = DEFAULT_LICENSE_SECRET
     code_pepper: str = ""
 
+    # Shared secret used by the JoyAI gateway to call the server-to-server
+    # entitlement validation and cloud-usage endpoints. It is never sent to
+    # the desktop app. An empty value disables those endpoints.
+    gateway_secret: str = ""
+
     # Operational limits.
     activation_attempts_per_hour: int = 20
     checkout_attempts_per_hour: int = 30
     max_usage_delta_seconds: int = 300
+    # A gateway session that has not sent a heartbeat for this long is
+    # considered abandoned. Its reserved seconds are committed once so a
+    # crashed gateway cannot hold allowance forever.
+    cloud_session_stale_seconds: int = 120
     trust_proxy_headers: bool = False
 
     # Local testing only. Production refuses to start with the mock provider
@@ -165,7 +174,11 @@ class Settings:
             checkout_attempts_per_hour=_env_int(
                 "CHECKOUT_ATTEMPTS_PER_HOUR", 30
             ),
+            gateway_secret=_env("GATEWAY_SECRET"),
             max_usage_delta_seconds=_env_int("MAX_USAGE_DELTA_SECONDS", 300),
+            cloud_session_stale_seconds=_env_int(
+                "CLOUD_SESSION_STALE_SECONDS", 120
+            ),
             trust_proxy_headers=_env("TRUST_PROXY_HEADERS", "0")
             in {"1", "true", "yes"},
             allow_mock_payments=_env("ALLOW_MOCK_PAYMENTS", "0")

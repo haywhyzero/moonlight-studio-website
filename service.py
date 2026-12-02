@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 try:
@@ -751,6 +751,470 @@ class LicenseService:
                 plan,
                 utcnow().date().isoformat(),
             )
+
+    # -------------------------------------------------------- cloud minutes
+    #
+    # Cloud GPU minutes are billed as wall-clock time of an authenticated
+    # JoyAI WebSocket: the unit is one second of open cloud session, matching
+    # the plan's "cloud GPU minutes" wording. Subscriptions reset the counter
+    # per UTC calendar month; single-use passes get one lifetime allowance.
+    #
+    # Accounting is reservation based. `cloud_usage` holds committed seconds;
+    # `cloud_sessions` holds seconds reserved by live sockets. A session that
+    # stops heartbeating is reaped and its reservation committed once, so a
+    # crashed gateway cannot hold allowance forever or double-charge a retry.
+
+    @staticmethod
+    def _cloud_period(plan: Plan, now: datetime) -> str:
+        return "lifetime" if plan.is_single_use else now.strftime("%Y-%m")
+
+    @staticmethod
+    def _cloud_limit_seconds(plan: Plan) -> int:
+        return max(0, int(plan.cloud_minutes)) * 60
+
+    def _commit_cloud_seconds(
+        self,
+        connection: sqlite3.Connection,
+        code_id: str,
+        period: str,
+        seconds: int,
+        now: datetime,
+    ) -> None:
+        if seconds <= 0:
+            return
+        connection.execute(
+            """
+            INSERT INTO cloud_usage (code_id, period, seconds, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(code_id, period) DO UPDATE SET
+                seconds = seconds + excluded.seconds,
+                updated_at = excluded.updated_at
+            """,
+            (code_id, period, seconds, iso(now)),
+        )
+
+    def _reap_stale_cloud_sessions(
+        self,
+        connection: sqlite3.Connection,
+        code_id: str,
+        period: str,
+        now: datetime,
+        *,
+        exclude_session_id: str | None = None,
+    ) -> None:
+        cutoff = now - timedelta(
+            seconds=max(1, self.settings.cloud_session_stale_seconds)
+        )
+        rows = connection.execute(
+            """
+            SELECT * FROM cloud_sessions
+            WHERE code_id = ? AND period = ? AND status = 'active'
+            """,
+            (code_id, period),
+        ).fetchall()
+        for row in rows:
+            if exclude_session_id and row["id"] == exclude_session_id:
+                # The caller is heartbeating this session right now; keep it
+                # open so the reservation is charged to the live row.
+                continue
+            try:
+                last_seen = parse_iso(row["last_seen_at"])
+            except ValueError:
+                last_seen = now
+            if last_seen >= cutoff:
+                continue
+            reserved = max(0, int(row["reserved_seconds"]))
+            if reserved:
+                self._commit_cloud_seconds(
+                    connection, code_id, period, reserved, now
+                )
+            connection.execute(
+                """
+                UPDATE cloud_sessions
+                SET status = 'closed', reserved_seconds = 0, ended_at = ?
+                WHERE id = ?
+                """,
+                (iso(now), row["id"]),
+            )
+
+    def _cloud_state(
+        self,
+        connection: sqlite3.Connection,
+        entitlement: dict[str, Any],
+        plan: Plan,
+    ) -> dict[str, Any]:
+        now = utcnow()
+        period = self._cloud_period(plan, now)
+        self._reap_stale_cloud_sessions(
+            connection, entitlement["code_id"], period, now
+        )
+        committed_row = connection.execute(
+            """
+            SELECT COALESCE(SUM(seconds), 0) AS total FROM cloud_usage
+            WHERE code_id = ? AND period = ?
+            """,
+            (entitlement["code_id"], period),
+        ).fetchone()
+        used = int(committed_row["total"]) if committed_row else 0
+        reserved_row = connection.execute(
+            """
+            SELECT COALESCE(SUM(reserved_seconds), 0) AS total
+            FROM cloud_sessions
+            WHERE code_id = ? AND period = ? AND status = 'active'
+            """,
+            (entitlement["code_id"], period),
+        ).fetchone()
+        reserved = int(reserved_row["total"]) if reserved_row else 0
+        limit = self._cloud_limit_seconds(plan)
+        return {
+            "period": period,
+            "limitSeconds": limit,
+            "usedSeconds": used,
+            "reservedSeconds": reserved,
+            "remainingSeconds": max(0, limit - used - reserved),
+        }
+
+    def _gateway_entitlement(
+        self, token: str, device_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any], Plan]:
+        payload = self._verify_token(token, device_id)
+        with self.db.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM entitlements WHERE id = ?", (payload["sub"],)
+            ).fetchone()
+        if row is None:
+            raise LicenseError(
+                "This subscription no longer exists.",
+                status_code=404,
+                code="not_found",
+            )
+        entitlement = _row(row)
+        if entitlement["status"] != "active":
+            raise LicenseError(
+                "This subscription has been revoked.",
+                status_code=403,
+                code="revoked",
+            )
+        if parse_iso(entitlement["expires_at"]) <= utcnow():
+            raise LicenseError(
+                "This subscription has expired.",
+                status_code=402,
+                code="expired",
+            )
+        plan = get_plan(entitlement["plan_id"])
+        if plan is None:
+            raise LicenseError("Unknown plan.", code="unknown_plan")
+        return payload, entitlement, plan
+
+    def validate_gateway_entitlement(
+        self, *, token: str, device_id: str
+    ) -> dict[str, Any]:
+        """Authoritative check used by the JoyAI gateway.
+
+        Verifies the signed device token and the current database state, so a
+        revoked, removed, or expired entitlement is rejected even while its
+        signature is still valid.
+        """
+        _, entitlement, plan = self._gateway_entitlement(token, device_id)
+        with self.db.connect() as connection:
+            state = self._cloud_state(connection, entitlement, plan)
+            connection.commit()
+        return {
+            "ok": True,
+            "entitlementId": entitlement["id"],
+            "codeId": entitlement["code_id"],
+            "deviceId": entitlement["device_id"],
+            "planId": plan.id,
+            "planName": plan.name,
+            "term": entitlement["term"],
+            "status": "active",
+            "expiresAt": entitlement["expires_at"],
+            "cloudAllowed": plan.cloud_minutes > 0,
+            "cloudMinutes": plan.cloud_minutes,
+            **state,
+        }
+
+    def start_cloud_session(
+        self, *, token: str, device_id: str, session_id: str
+    ) -> dict[str, Any]:
+        session_id = session_id.strip()
+        if not session_id or len(session_id) > 128:
+            raise LicenseError(
+                "A cloud session id is required.", code="missing_session"
+            )
+        _, entitlement, plan = self._gateway_entitlement(token, device_id)
+        limit = self._cloud_limit_seconds(plan)
+        if limit <= 0:
+            raise LicenseError(
+                "This plan does not include cloud GPU minutes.",
+                status_code=403,
+                code="cloud_not_included",
+            )
+        now = utcnow()
+        period = self._cloud_period(plan, now)
+        with self.db.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT * FROM entitlements WHERE id = ?",
+                    (entitlement["id"],),
+                ).fetchone()
+                if (
+                    row is None
+                    or row["status"] != "active"
+                    or parse_iso(row["expires_at"]) <= now
+                ):
+                    raise LicenseError(
+                        "This subscription is no longer active.",
+                        status_code=403,
+                        code="revoked",
+                    )
+                existing = connection.execute(
+                    "SELECT * FROM cloud_sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+                if existing is not None:
+                    if (
+                        existing["code_id"] != entitlement["code_id"]
+                        or existing["device_id"] != device_id
+                    ):
+                        raise LicenseError(
+                            "This session id belongs to another device.",
+                            status_code=409,
+                            code="session_conflict",
+                        )
+                    if existing["status"] == "active":
+                        state = self._cloud_state(
+                            connection, entitlement, plan
+                        )
+                        connection.commit()
+                        return {
+                            **state,
+                            "sessionId": session_id,
+                            "active": True,
+                            "cloudAllowed": True,
+                        }
+                    raise LicenseError(
+                        "This cloud session has already ended.",
+                        status_code=409,
+                        code="session_closed",
+                    )
+
+                state = self._cloud_state(connection, entitlement, plan)
+                if state["remainingSeconds"] <= 0:
+                    raise LicenseError(
+                        "Cloud GPU minutes are exhausted for this billing "
+                        "period. Buy a new plan or wait for the next month.",
+                        status_code=402,
+                        code="cloud_exhausted",
+                    )
+                connection.execute(
+                    """
+                    INSERT INTO cloud_sessions (
+                        id, code_id, entitlement_id, device_id, period,
+                        reserved_seconds, started_at, last_seen_at, status
+                    ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'active')
+                    """,
+                    (
+                        session_id,
+                        entitlement["code_id"],
+                        entitlement["id"],
+                        device_id,
+                        period,
+                        iso(now),
+                        iso(now),
+                    ),
+                )
+                state = self._cloud_state(connection, entitlement, plan)
+                connection.commit()
+                return {
+                    **state,
+                    "sessionId": session_id,
+                    "active": True,
+                    "cloudAllowed": True,
+                }
+            except LicenseError:
+                connection.rollback()
+                raise
+            except Exception:
+                connection.rollback()
+                raise
+
+    def heartbeat_cloud_session(
+        self, *, token: str, device_id: str, session_id: str
+    ) -> dict[str, Any]:
+        _, entitlement, plan = self._gateway_entitlement(token, device_id)
+        now = utcnow()
+        with self.db.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                session = connection.execute(
+                    "SELECT * FROM cloud_sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+                if session is None:
+                    raise LicenseError(
+                        "Unknown cloud session.",
+                        status_code=404,
+                        code="session_not_found",
+                    )
+                if (
+                    session["device_id"] != device_id
+                    or session["code_id"] != entitlement["code_id"]
+                ):
+                    raise LicenseError(
+                        "This cloud session belongs to another device.",
+                        status_code=403,
+                        code="session_mismatch",
+                    )
+                if session["status"] != "active":
+                    state = self._cloud_state(
+                        connection, entitlement, plan
+                    )
+                    connection.commit()
+                    return {
+                        **state,
+                        "sessionId": session_id,
+                        "active": False,
+                        "exhausted": True,
+                        "reason": session["status"],
+                    }
+
+                period = session["period"]
+                try:
+                    last_seen = parse_iso(session["last_seen_at"])
+                    elapsed = int(
+                        max(0, (now - last_seen).total_seconds())
+                    )
+                except ValueError:
+                    elapsed = 0
+                elapsed = min(
+                    elapsed, self.settings.max_usage_delta_seconds
+                )
+
+                self._reap_stale_cloud_sessions(
+                    connection,
+                    entitlement["code_id"],
+                    period,
+                    now,
+                    exclude_session_id=session_id,
+                )
+                committed_row = connection.execute(
+                    """
+                    SELECT COALESCE(SUM(seconds), 0) AS total
+                    FROM cloud_usage WHERE code_id = ? AND period = ?
+                    """,
+                    (entitlement["code_id"], period),
+                ).fetchone()
+                used = int(committed_row["total"]) if committed_row else 0
+                others_row = connection.execute(
+                    """
+                    SELECT COALESCE(SUM(reserved_seconds), 0) AS total
+                    FROM cloud_sessions
+                    WHERE code_id = ? AND period = ? AND status = 'active'
+                      AND id <> ?
+                    """,
+                    (entitlement["code_id"], period, session_id),
+                ).fetchone()
+                other_reserved = (
+                    int(others_row["total"]) if others_row else 0
+                )
+                limit = self._cloud_limit_seconds(plan)
+                current = max(0, int(session["reserved_seconds"]))
+                headroom = max(
+                    0, limit - used - other_reserved - current
+                )
+                charge = min(elapsed, headroom)
+                reserved = current + charge
+                exhausted = used + other_reserved + reserved >= limit
+                connection.execute(
+                    """
+                    UPDATE cloud_sessions
+                    SET reserved_seconds = ?, last_seen_at = ?
+                    WHERE id = ?
+                    """,
+                    (reserved, iso(now), session_id),
+                )
+                connection.commit()
+                total_reserved = other_reserved + reserved
+                return {
+                    "sessionId": session_id,
+                    "period": period,
+                    "limitSeconds": limit,
+                    "usedSeconds": used,
+                    "reservedSeconds": total_reserved,
+                    "remainingSeconds": max(
+                        0, limit - used - total_reserved
+                    ),
+                    "active": not exhausted,
+                    "exhausted": exhausted,
+                    "reason": "cloud_exhausted" if exhausted else None,
+                }
+            except LicenseError:
+                connection.rollback()
+                raise
+            except Exception:
+                connection.rollback()
+                raise
+
+    def end_cloud_session(
+        self, *, token: str, device_id: str, session_id: str
+    ) -> dict[str, Any]:
+        _, entitlement, plan = self._gateway_entitlement(token, device_id)
+        now = utcnow()
+        with self.db.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                session = connection.execute(
+                    "SELECT * FROM cloud_sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+                if session is None:
+                    raise LicenseError(
+                        "Unknown cloud session.",
+                        status_code=404,
+                        code="session_not_found",
+                    )
+                if (
+                    session["device_id"] != device_id
+                    or session["code_id"] != entitlement["code_id"]
+                ):
+                    raise LicenseError(
+                        "This cloud session belongs to another device.",
+                        status_code=403,
+                        code="session_mismatch",
+                    )
+                if session["status"] == "active":
+                    reserved = max(0, int(session["reserved_seconds"]))
+                    if reserved:
+                        self._commit_cloud_seconds(
+                            connection,
+                            entitlement["code_id"],
+                            session["period"],
+                            reserved,
+                            now,
+                        )
+                    connection.execute(
+                        """
+                        UPDATE cloud_sessions
+                        SET status = 'closed', reserved_seconds = 0, ended_at = ?
+                        WHERE id = ?
+                        """,
+                        (iso(now), session_id),
+                    )
+                state = self._cloud_state(connection, entitlement, plan)
+                connection.commit()
+                return {
+                    **state,
+                    "sessionId": session_id,
+                    "active": False,
+                }
+            except LicenseError:
+                connection.rollback()
+                raise
+            except Exception:
+                connection.rollback()
+                raise
 
     # --------------------------------------------------------------- helpers
     def _verify_token(self, token: str, device_id: str) -> dict[str, Any]:

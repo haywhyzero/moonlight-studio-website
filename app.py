@@ -24,14 +24,14 @@ try:
     from .db import Database
     from .payments import PaymentError, PaymentVerification, build_payment_provider
     from .plans import TERMS, get_plan, price_ngn
-    from .security import iso, utcnow
+    from .security import constant_time_equals, iso, utcnow
     from .service import LicenseError, LicenseService
 except (ImportError, ValueError):
     from config import SERVER_DIR, Settings, load_settings
     from db import Database
     from payments import PaymentError, PaymentVerification, build_payment_provider
     from plans import TERMS, get_plan, price_ngn
-    from security import iso, utcnow
+    from security import constant_time_equals, iso, utcnow
     from service import LicenseError, LicenseService
 
 TEMPLATES_DIR = SERVER_DIR / "templates"
@@ -59,6 +59,21 @@ class UsageRequest(BaseModel):
 class DeactivateRequest(BaseModel):
     token: str = Field(min_length=1, max_length=4096)
     deviceId: str = Field(min_length=1, max_length=128)
+
+
+class GatewayEntitlementRequest(BaseModel):
+    """Server-to-server call from the JoyAI gateway.
+
+    The bearer entitlement is the same signed device token the desktop app
+    already stores; the gateway never sees `LICENSE_SECRET`.
+    """
+
+    token: str = Field(min_length=1, max_length=4096)
+    deviceId: str = Field(min_length=1, max_length=128)
+
+
+class GatewaySessionRequest(GatewayEntitlementRequest):
+    sessionId: str = Field(min_length=1, max_length=128)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -160,6 +175,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/pricing", response_class=HTMLResponse)
     async def pricing(request: Request):
         return templates.TemplateResponse("pricing.html", context(request))
+
+    @app.get("/requirements", response_class=HTMLResponse)
+    async def requirements_page(request: Request):
+        return templates.TemplateResponse("requirements.html", context(request))
 
     @app.get("/activate", response_class=HTMLResponse)
     async def activate_page(request: Request):
@@ -381,6 +400,60 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def api_deactivate(payload: DeactivateRequest):
         """Remove this device from the subscription and free its slot."""
         return service.deactivate(token=payload.token, device_id=payload.deviceId)
+
+    # ------------------------------------------------------ gateway (server)
+    # These endpoints are called by the JoyAI gateway on the GPU host, never by
+    # the desktop app. They are gated by a separate `GATEWAY_SECRET` so the
+    # gateway can validate entitlements without receiving `LICENSE_SECRET`.
+
+    def _require_gateway(request: Request) -> None:
+        secret = settings.gateway_secret
+        if not secret:
+            # Match the /buds behaviour: a disabled feature looks absent.
+            raise LicenseError("Not found.", status_code=404, code="not_found")
+        supplied = request.headers.get("x-gateway-secret", "")
+        if not supplied or not constant_time_equals(supplied, secret):
+            raise LicenseError(
+                "Gateway authentication failed.",
+                status_code=401,
+                code="gateway_unauthorized",
+            )
+
+    @app.post("/api/v1/gateway/validate")
+    async def gateway_validate(payload: GatewayEntitlementRequest, request: Request):
+        _require_gateway(request)
+        return service.validate_gateway_entitlement(
+            token=payload.token, device_id=payload.deviceId
+        )
+
+    @app.post("/api/v1/gateway/session/start")
+    async def gateway_session_start(payload: GatewaySessionRequest, request: Request):
+        _require_gateway(request)
+        return service.start_cloud_session(
+            token=payload.token,
+            device_id=payload.deviceId,
+            session_id=payload.sessionId,
+        )
+
+    @app.post("/api/v1/gateway/session/heartbeat")
+    async def gateway_session_heartbeat(
+        payload: GatewaySessionRequest, request: Request
+    ):
+        _require_gateway(request)
+        return service.heartbeat_cloud_session(
+            token=payload.token,
+            device_id=payload.deviceId,
+            session_id=payload.sessionId,
+        )
+
+    @app.post("/api/v1/gateway/session/end")
+    async def gateway_session_end(payload: GatewaySessionRequest, request: Request):
+        _require_gateway(request)
+        return service.end_cloud_session(
+            token=payload.token,
+            device_id=payload.deviceId,
+            session_id=payload.sessionId,
+        )
 
     @app.get("/api/v1/health")
     async def api_health():

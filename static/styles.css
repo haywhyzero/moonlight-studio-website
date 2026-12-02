@@ -318,6 +318,35 @@ h1 .gradient {
   gap: 16px;
 }
 
+.req-table-wrap {
+  overflow-x: auto;
+  margin: 14px 0 26px;
+}
+
+.req-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.req-table th,
+.req-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.req-table th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.req-table tr:last-child td {
+  border-bottom: none;
+}
+
 .card {
   background: linear-gradient(180deg, var(--surface), var(--bg-soft));
   border: 1px solid var(--border);

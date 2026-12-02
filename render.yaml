@@ -67,6 +67,13 @@ services:
       - key: LICENSE_SECRET
         generateValue: true
 
+      # JoyAI gateway service-to-service secret. Must equal
+      # JOYAI_GATEWAY_SECRET on the Lium GPU host, so it cannot be
+      # auto-generated here; set it in the Render Dashboard (never commit).
+      # When empty, /api/v1/gateway/* returns 404 and cloud access is disabled.
+      - key: GATEWAY_SECRET
+        sync: false
+
       # Operational limits
       - key: ACTIVATION_ATTEMPTS_PER_HOUR
         value: "20"
@@ -74,3 +81,5 @@ services:
         value: "30"
       - key: MAX_USAGE_DELTA_SECONDS
         value: "300"
+      - key: CLOUD_SESSION_STALE_SECONDS
+        value: "120"

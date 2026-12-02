@@ -74,6 +74,32 @@ CREATE TABLE IF NOT EXISTS usage_events (
     created_at TEXT NOT NULL
 );
 
+-- Cloud GPU minutes are a separate resource from studio time. A subscription
+-- gets its allowance per UTC calendar month; a single-use pass gets it once.
+-- `period` is 'YYYY-MM' or 'lifetime'.
+CREATE TABLE IF NOT EXISTS cloud_usage (
+    code_id TEXT NOT NULL REFERENCES subscription_codes(id),
+    period TEXT NOT NULL,
+    seconds INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (code_id, period)
+);
+
+-- An active row reserves allowance for a live JoyAI WebSocket. Reserved
+-- seconds are folded into `cloud_usage` when the session ends or is reaped.
+CREATE TABLE IF NOT EXISTS cloud_sessions (
+    id TEXT PRIMARY KEY,
+    code_id TEXT NOT NULL REFERENCES subscription_codes(id),
+    entitlement_id TEXT NOT NULL REFERENCES entitlements(id),
+    device_id TEXT NOT NULL,
+    period TEXT NOT NULL,
+    reserved_seconds INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    ended_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS webhook_events (
     event_id TEXT PRIMARY KEY,
     provider TEXT NOT NULL,
@@ -95,6 +121,8 @@ CREATE INDEX IF NOT EXISTS idx_entitlements_code
     ON entitlements(code_id);
 CREATE INDEX IF NOT EXISTS idx_usage_daily_day
     ON usage_daily(day);
+CREATE INDEX IF NOT EXISTS idx_cloud_sessions_active
+    ON cloud_sessions(code_id, period, status);
 CREATE INDEX IF NOT EXISTS idx_rate_limit_events
     ON rate_limit_events(scope, key, at);
 """

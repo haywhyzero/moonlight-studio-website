@@ -13,9 +13,11 @@ from fastapi.testclient import TestClient
 try:
     from server.app import create_app
     from server.config import Settings
+    from server.payments import PaymentVerification
 except ModuleNotFoundError:
     from app import create_app
     from config import Settings
+    from payments import PaymentVerification
 
 CODE_RE = re.compile(r"ML-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}")
 
@@ -29,6 +31,7 @@ class AppTest(unittest.TestCase):
             code_pepper="test-code-pepper",
             payment_provider="mock",
             public_base_url="http://testserver",
+            gateway_secret="test-gateway-secret",
         )
         self.app = create_app(self.settings)
         self.client = TestClient(self.app)
@@ -37,11 +40,14 @@ class AppTest(unittest.TestCase):
         self.temp.cleanup()
 
     def test_public_pages_render(self) -> None:
-        for path in ("/", "/pricing", "/activate", "/healthz"):
+        for path in ("/", "/pricing", "/requirements", "/activate", "/healthz"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
         self.assertIn("Moonlight Studio", self.client.get("/").text)
         self.assertIn("Starter", self.client.get("/pricing").text)
+        self.assertIn(
+            "System requirements", self.client.get("/requirements").text
+        )
 
     def test_mock_checkout_to_activation(self) -> None:
         response = self.client.post(
@@ -235,6 +241,137 @@ class AppTest(unittest.TestCase):
         blocked = client.post("/api/v1/activate", json=payload)
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.json()["code"], "rate_limited")
+
+    def _activate_via_service(self, plan_id: str = "creator", device: str = "device-a"):
+        service = self.app.state.service
+        order, _ = service.create_order(
+            plan_id=plan_id,
+            term="monthly",
+            email="buyer@example.com",
+            provider="mock",
+        )
+        service.mark_paid(
+            PaymentVerification(
+                success=True,
+                reference=order["reference"],
+                amount_kobo=0,
+                currency=order["currency"],
+                event_id=f"evt-{plan_id}-{device}",
+                raw={},
+            ),
+            provider_name="mock",
+        )
+        return service.activate(
+            code=service.code_for_order(service.get_order(order["reference"])),
+            device_id=device,
+        )
+
+    def test_gateway_endpoints_require_the_shared_secret(self) -> None:
+        activated = self._activate_via_service()
+        payload = {"token": activated["token"], "deviceId": "device-a"}
+        missing = self.client.post("/api/v1/gateway/validate", json=payload)
+        self.assertEqual(missing.status_code, 401)
+        self.assertEqual(missing.json()["code"], "gateway_unauthorized")
+
+        wrong = self.client.post(
+            "/api/v1/gateway/validate",
+            json=payload,
+            headers={"x-gateway-secret": "wrong"},
+        )
+        self.assertEqual(wrong.status_code, 401)
+
+        good = self.client.post(
+            "/api/v1/gateway/validate",
+            json=payload,
+            headers={"x-gateway-secret": "test-gateway-secret"},
+        )
+        self.assertEqual(good.status_code, 200, good.text)
+        self.assertEqual(good.json()["planId"], "creator")
+        self.assertTrue(good.json()["cloudAllowed"])
+        self.assertEqual(good.json()["limitSeconds"], 60 * 60)
+
+    def test_gateway_endpoints_are_hidden_without_a_configured_secret(self) -> None:
+        settings = Settings(
+            database_path=Path(self.temp.name) / "no-gateway.sqlite3",
+            license_secret="test-license-secret",
+            code_pepper="test-code-pepper",
+            payment_provider="mock",
+            public_base_url="http://testserver",
+        )
+        client = TestClient(create_app(settings))
+        response = client.post(
+            "/api/v1/gateway/validate",
+            json={"token": "x", "deviceId": "y"},
+            headers={"x-gateway-secret": "anything"},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_gateway_rejects_missing_invalid_and_mismatched_entitlements(self) -> None:
+        headers = {"x-gateway-secret": "test-gateway-secret"}
+        invalid = self.client.post(
+            "/api/v1/gateway/validate",
+            json={"token": "not-a-token", "deviceId": "device-a"},
+            headers=headers,
+        )
+        self.assertEqual(invalid.status_code, 401)
+        self.assertEqual(invalid.json()["code"], "invalid_token")
+
+        activated = self._activate_via_service()
+        mismatched = self.client.post(
+            "/api/v1/gateway/validate",
+            json={"token": activated["token"], "deviceId": "device-b"},
+            headers=headers,
+        )
+        self.assertEqual(mismatched.status_code, 403)
+        self.assertEqual(mismatched.json()["code"], "device_mismatch")
+
+    def test_gateway_session_lifecycle_over_http(self) -> None:
+        headers = {"x-gateway-secret": "test-gateway-secret"}
+        activated = self._activate_via_service()
+        payload = {
+            "token": activated["token"],
+            "deviceId": "device-a",
+            "sessionId": "http-session",
+        }
+        start = self.client.post(
+            "/api/v1/gateway/session/start", json=payload, headers=headers
+        )
+        self.assertEqual(start.status_code, 200, start.text)
+        self.assertTrue(start.json()["active"])
+
+        heartbeat = self.client.post(
+            "/api/v1/gateway/session/heartbeat", json=payload, headers=headers
+        )
+        self.assertEqual(heartbeat.status_code, 200, heartbeat.text)
+        self.assertFalse(heartbeat.json()["exhausted"])
+
+        end = self.client.post(
+            "/api/v1/gateway/session/end", json=payload, headers=headers
+        )
+        self.assertEqual(end.status_code, 200, end.text)
+        self.assertFalse(end.json()["active"])
+
+        # A retried end request remains idempotent.
+        again = self.client.post(
+            "/api/v1/gateway/session/end", json=payload, headers=headers
+        )
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.json()["usedSeconds"], 0)
+
+    def test_gateway_rejects_starter_cloud_access(self) -> None:
+        headers = {"x-gateway-secret": "test-gateway-secret"}
+        activated = self._activate_via_service(plan_id="starter")
+        response = self.client.post(
+            "/api/v1/gateway/session/start",
+            json={
+                "token": activated["token"],
+                "deviceId": "device-a",
+                "sessionId": "starter-session",
+            },
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()["code"], "cloud_not_included")
 
     def test_production_refuses_mock_payments(self) -> None:
         settings = Settings(
