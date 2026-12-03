@@ -6,16 +6,12 @@ services:
     name: moonlight-studio-website
     runtime: python
     region: frankfurt # change to your preferred region (e.g. oregon, ohio, frankfurt, singapore)
-    plan: starter # Starter plan or higher recommended for persistent disk (SQLite)
+    # The free plan cannot attach a disk and wipes local files on every
+    # redeploy/restart/spin-down. Durability comes from Turso, not a disk.
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
-    
-    # Persistent storage for SQLite database (preserves orders, codes & usage across deploys)
-    disk:
-      name: moonlight-sqlite-data
-      mountPath: /var/data
-      sizeGB: 1
 
     envVars:
       - key: PYTHON_VERSION
@@ -33,13 +29,19 @@ services:
       - key: TRUST_PROXY_HEADERS
         value: "1"
 
-      # SQLite persistent file path pointing to the mounted persistent disk
-      - key: MOONLIGHT_DB_PATH
-        value: /var/data/moonlight.sqlite3
+      # Durable database. Set both in the Render Dashboard:
+      #   turso db create <name>
+      #   turso db show <name> --url
+      #   turso db tokens create <name>
+      # Do not set MOONLIGHT_DB_PATH on the free plan; it is ephemeral.
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
 
       # Payment Provider Configuration (mock, paystack, or flutterwave)
       - key: PAYMENT_PROVIDER
-        value: mock
+        value: paystack
       - key: PAYSTACK_SECRET_KEY
         sync: false
       - key: PAYSTACK_CURRENCY
@@ -63,9 +65,13 @@ services:
       - key: BUDS_ACCESS_TOKEN
         sync: false
 
-      # Cryptographic secrets: auto-generate a secure random secret on Render
+      # Copy these from the currently running service. Do NOT let the
+      # blueprint generate new values: rotating LICENSE_SECRET or CODE_PEPPER
+      # invalidates every already-issued token and redemption code.
       - key: LICENSE_SECRET
-        generateValue: true
+        sync: false
+      - key: CODE_PEPPER
+        sync: false
 
       # JoyAI gateway service-to-service secret. Must equal
       # JOYAI_GATEWAY_SECRET on the Lium GPU host, so it cannot be

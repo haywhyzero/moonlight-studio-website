@@ -79,7 +79,11 @@ class GatewaySessionRequest(GatewayEntitlementRequest):
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     settings.validate_for_startup()
-    database = Database(settings.database_path)
+    database = Database(
+        settings.database_path,
+        remote_url=settings.turso_database_url,
+        auth_token=settings.turso_auth_token,
+    )
     database.initialize()
     service = LicenseService(database, settings)
 
@@ -349,6 +353,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 pass
         paid = order["status"] == "paid"
         if paid:
+            service.ensure_code_for_order(order)
             service.send_receipt_if_needed(order)
         code = service.code_for_order(order) if paid else ""
         return templates.TemplateResponse(
@@ -460,6 +465,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ready, reason = settings.payment_ready()
         return {
             "status": "ok",
+            "storage": "turso" if database.is_remote else "sqlite",
             "paymentProvider": settings.payment_provider,
             "paymentReady": ready,
             "paymentReason": reason,

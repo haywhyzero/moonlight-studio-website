@@ -83,6 +83,31 @@ class ServiceTest(unittest.TestCase):
             self.service.activate(code=code, device_id="device-b")
         self.assertEqual(raised.exception.code, "device_limit")
 
+    def test_paid_order_heals_a_missing_code_row(self) -> None:
+        order, _ = self._paid_order()
+        with self.database.connect() as connection:
+            connection.execute(
+                "DELETE FROM subscription_codes WHERE order_id = ?", (order["id"],)
+            )
+            connection.commit()
+
+        healed = self.service.verify_and_fulfill(
+            reference=order["reference"], provider_name="mock"
+        )
+        self.assertEqual(healed["status"], "paid")
+
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM subscription_codes WHERE order_id = ?",
+                (order["id"],),
+            ).fetchone()
+        self.assertIsNotNone(row)
+
+        activation = self.service.activate(
+            code=self.service.code_for_order(order), device_id="device-a"
+        )
+        self.assertTrue(activation["token"])
+
     def test_creator_code_activates_two_devices_with_shared_usage(self) -> None:
         order, _ = self._paid_order(plan_id="creator", term="monthly")
         code = self.service.code_for_order(order)

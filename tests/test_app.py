@@ -108,6 +108,42 @@ class AppTest(unittest.TestCase):
         self.assertEqual(usage.status_code, 200)
         self.assertEqual(usage.json()["remainingSeconds"], 7080)
 
+    def test_success_page_heals_a_missing_code_row(self) -> None:
+        service = self.app.state.service
+        order, claim = service.create_order(
+            plan_id="starter",
+            term="monthly",
+            email="buyer@example.com",
+            provider="mock",
+        )
+        service.mark_paid(
+            PaymentVerification(
+                success=True,
+                reference=order["reference"],
+                amount_kobo=0,
+                currency=order["currency"],
+                event_id="evt-heal",
+                raw={},
+            ),
+            provider_name="mock",
+        )
+        with self.app.state.database.connect() as connection:
+            connection.execute(
+                "DELETE FROM subscription_codes WHERE order_id = ?", (order["id"],)
+            )
+            connection.commit()
+
+        success = self.client.get(f"/checkout/success?claim={claim}")
+        self.assertEqual(success.status_code, 200)
+        code = service.code_for_order(service.get_order(order["reference"]))
+        self.assertRegex(code, CODE_RE)
+
+        activation = self.client.post(
+            "/api/v1/activate",
+            json={"code": code, "deviceId": "device-a", "deviceName": "Test PC"},
+        )
+        self.assertEqual(activation.status_code, 200, activation.text)
+
     def test_rejects_bad_email_and_unknown_plan(self) -> None:
         bad_email = self.client.post(
             "/checkout",

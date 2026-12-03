@@ -9,8 +9,10 @@ Studio. One FastAPI process serves:
   desktop app;
 - a small operator CLI for manual orders and support revocations.
 
-Data lives in SQLite. In development the default payment provider is `mock`,
-so the full purchase → code → activation flow works without live keys.
+Data lives in SQLite locally. Production can use a remote libSQL/Turso
+database, which is required on hosts whose local filesystem is ephemeral. In
+development the default payment provider is `mock`, so the full purchase →
+code → activation flow works without live keys.
 
 ## Requirements
 
@@ -41,8 +43,9 @@ Check readiness:
 Invoke-RestMethod http://127.0.0.1:8787/api/v1/health
 ```
 
-`/api/v1/health` reports the configured provider and whether its keys are
-present. `/healthz` is a bare liveness probe for a reverse proxy.
+`/api/v1/health` reports the configured provider, whether its keys are
+present, and whether storage is `sqlite` or `turso`. `/healthz` is a bare
+liveness probe for a reverse proxy.
 
 ## Configuration
 
@@ -54,7 +57,9 @@ service loads `.env` from the working directory at startup.
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:8787` | Public origin used in payment callbacks. Must be HTTPS in production. |
 | `WEBSITE_URL` | `PUBLIC_BASE_URL` | Origin linked from the success/activation pages. |
 | `DOWNLOAD_URL` | empty | Windows installer URL. Empty hides download buttons. |
-| `MOONLIGHT_DB_PATH` | `server/data/moonlight.sqlite3` | SQLite file. Use a persistent volume. |
+| `MOONLIGHT_DB_PATH` | `server/data/moonlight.sqlite3` | Local SQLite file. Ignored when `TURSO_DATABASE_URL` is set. |
+| `TURSO_DATABASE_URL` | empty | Remote libSQL/Turso URL. Enables durable cloud storage. |
+| `TURSO_AUTH_TOKEN` | empty | Turso database token. Required when the URL is remote. |
 | `PAYMENT_PROVIDER` | `mock` | `mock`, `paystack`, or `flutterwave`. |
 | `PAYSTACK_SECRET_KEY` | empty | Paystack secret key. |
 | `PAYSTACK_CURRENCY` | `NGN` | Paystack charge currency. |
@@ -79,6 +84,43 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 Changing `LICENSE_SECRET` invalidates every issued token and redemption code.
 Set it before accepting real orders and keep it stable.
+
+## Durable production database (Turso)
+
+Render's free web services lose their local filesystem on every redeploy,
+restart, and spin-down, and free services cannot attach a persistent disk.
+Storing `moonlight.sqlite3` there loses every order, code, and entitlement.
+Set a remote libSQL database instead; the service then keeps its SQLite schema
+but reads and writes it in Turso.
+
+1. Install the Turso CLI and sign in:
+   `turso auth signup` (or `turso auth login`).
+2. Create a database: `turso db create moonlight-studio`. Use the default
+   libSQL database (do not pass `--tursodb`); the service uses the `libsql`
+   driver.
+3. Read the URL: `turso db show moonlight-studio --url`. It looks like
+   `libsql://moonlight-studio-<org>.turso.io`.
+4. Create an app token: `turso db tokens create moonlight-studio`.
+5. Set these on the service (Render Dashboard → Environment):
+   `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Leave `MOONLIGHT_DB_PATH`
+   unset. Do **not** create the token with an expiry unless you plan to rotate
+   it; an expired token takes the license service offline.
+6. Deploy. Startup creates the schema automatically and
+   `/api/v1/health` reports `"storage": "turso"`.
+7. Verify durability from your machine with the same Turso variables set:
+   `python -m server.admin create-code --plan starter --term monthly`, then
+   restart or redeploy the service, then confirm the order still appears in
+   `python -m server.admin list-orders`. The CLI reads
+   `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN`, so set them locally too
+   (PowerShell: `$env:TURSO_DATABASE_URL="libsql://..."`).
+
+The same variables work locally: point them at a staging Turso database to
+test the remote backend without deploying. Tests and normal local development
+keep using SQLite, so no Turso account is needed to run the suite.
+
+Back up the Turso database with `turso db dump moonlight-studio > backup.sql`
+before risky changes. Moving the service back to SQLite is not automatic:
+export/import the data first.
 
 ## Payment providers
 
@@ -190,7 +232,12 @@ production configuration guards.
 - [ ] `LICENSE_SECRET` is a fresh random value, not the repository default.
 - [ ] `ALLOW_MOCK_PAYMENTS` is unset.
 - [ ] `DOWNLOAD_URL` points at the published installer, or remains empty.
-- [ ] `MOONLIGHT_DB_PATH` is on persistent storage and backed up.
+- [ ] On an ephemeral host (including Render free), `TURSO_DATABASE_URL` and
+      `TURSO_AUTH_TOKEN` are set and `/api/v1/health` reports
+      `"storage": "turso"`.
+- [ ] Otherwise, `MOONLIGHT_DB_PATH` is on persistent storage.
+- [ ] A Turso dump (or SQLite file copy) has been restored in a test and
+      verified.
 - [ ] `TRUST_PROXY_HEADERS=1` only behind a proxy that overwrites
       `X-Forwarded-For`.
 - [ ] `uvicorn` runs behind HTTPS (Caddy, nginx, Cloudflare, etc.).
@@ -205,8 +252,8 @@ threat model and residual risks. In short:
   signing secret.
 - Webhooks are signature-verified; browser callbacks are re-verified with the
   provider API.
-- Activation rates are stored in SQLite, so restarts and multiple workers do
-  not reset them.
+- Activation rates are stored in the database, so restarts and multiple
+  workers do not reset them.
 - A local desktop app can always be patched by a determined attacker; the
   goal is to stop casual code sharing and under-reporting, not to provide
   hardware DRM.

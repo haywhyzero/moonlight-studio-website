@@ -243,6 +243,9 @@ class LicenseService:
         if order is None:
             raise LicenseError("Order not found.", status_code=404, code="order_not_found")
         if order["status"] == "paid":
+            # A paid order can exist without its code row if an earlier
+            # fulfilment died between marking it paid and persisting the code.
+            self._ensure_code(order)
             return order
         if order["provider"] != provider_name:
             raise LicenseError("Payment provider mismatch.", code="provider_mismatch")
@@ -344,6 +347,10 @@ class LicenseService:
     # ------------------------------------------------------------------ codes
     def code_for_order(self, order: dict[str, Any]) -> str:
         return derive_code(order["id"], self.settings.resolved_code_pepper)
+
+    def ensure_code_for_order(self, order: dict[str, Any]) -> dict[str, Any]:
+        """Persist the order's code row if it is missing, then return it."""
+        return self._ensure_code(order)
 
     def _ensure_code(self, order: dict[str, Any]) -> dict[str, Any]:
         code = self.code_for_order(order)
@@ -1339,5 +1346,5 @@ def _plans() -> list[Plan]:
     return list(PLANS.values())
 
 
-def _row(row: sqlite3.Row) -> dict[str, Any]:
+def _row(row: Any) -> dict[str, Any]:
     return {key: row[key] for key in row.keys()}

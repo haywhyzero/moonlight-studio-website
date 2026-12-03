@@ -50,12 +50,17 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     settings = load_settings()
-    database = Database(settings.database_path)
+    database = Database(
+        settings.database_path,
+        remote_url=settings.turso_database_url,
+        auth_token=settings.turso_auth_token,
+    )
     database.initialize()
     service = LicenseService(database, settings)
 
     if args.command == "init-db":
-        print(f"Database ready at {settings.database_path}")
+        location = settings.turso_database_url or settings.database_path
+        print(f"Database ready at {location}")
         return 0
 
     if args.command == "create-code":

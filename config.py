@@ -40,6 +40,10 @@ class Settings:
     """Configuration values shared by the web app and the API."""
 
     database_path: Path
+    # When set, the service ignores database_path and stores all state in a
+    # remote libSQL database (Turso). Leave empty for local SQLite.
+    turso_database_url: str = ""
+    turso_auth_token: str = ""
     public_base_url: str = "http://127.0.0.1:8787"
     download_url: str = ""
     website_url: str = "http://127.0.0.1:8787"
@@ -90,6 +94,10 @@ class Settings:
         return self.code_pepper or f"{self.license_secret}:code"
 
     @property
+    def uses_remote_database(self) -> bool:
+        return bool(self.turso_database_url)
+
+    @property
     def is_mock_payments(self) -> bool:
         return self.payment_provider == "mock"
 
@@ -101,6 +109,12 @@ class Settings:
     def uses_default_license_secret(self) -> bool:
         return self.license_secret == DEFAULT_LICENSE_SECRET
 
+    @staticmethod
+    def _is_local_database_url(url: str) -> bool:
+        return url.lower().startswith(
+            ("http://127.0.0.1", "http://localhost", "http://[::1]")
+        )
+
     def validate_for_startup(self) -> None:
         """Fail fast on unsafe production configuration.
 
@@ -109,6 +123,13 @@ class Settings:
         Both are development conveniences, so a production origin must opt out
         of or replace them explicitly.
         """
+        if self.uses_remote_database and not self.turso_auth_token:
+            if not self._is_local_database_url(self.turso_database_url):
+                raise RuntimeError(
+                    "Refusing to start: TURSO_DATABASE_URL is set but "
+                    "TURSO_AUTH_TOKEN is empty. Create one with "
+                    "'turso db tokens create <database>'."
+                )
         if not self.is_production:
             return
         if self.is_mock_payments and not self.allow_mock_payments:
@@ -150,6 +171,10 @@ class Settings:
         default_db = SERVER_DIR / "data" / "moonlight.sqlite3"
         return cls(
             database_path=Path(_env("MOONLIGHT_DB_PATH", str(default_db))),
+            turso_database_url=_env("TURSO_DATABASE_URL")
+            or _env("LIBSQL_URL"),
+            turso_auth_token=_env("TURSO_AUTH_TOKEN")
+            or _env("LIBSQL_AUTH_TOKEN"),
             public_base_url=_env(
                 "PUBLIC_BASE_URL", "http://127.0.0.1:8787"
             ).rstrip("/"),
