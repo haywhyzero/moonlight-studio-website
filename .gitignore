@@ -1,3 +1,6 @@
+# Local operator notes (commands, hostnames)
+OPERATOR-COMMANDS.txt
+
 # Environment & secrets
 .env
 .env.*

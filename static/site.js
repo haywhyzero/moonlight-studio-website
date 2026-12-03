@@ -16,7 +16,9 @@
 
   function selectTerm(term) {
     buttons.forEach((button) => {
-      button.classList.toggle("active", button.dataset.term === term);
+      const active = button.dataset.term === term;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
     });
 
     plans.forEach((card) => {

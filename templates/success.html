@@ -4,19 +4,27 @@
   {% if not paid %}<meta http-equiv="refresh" content="5">{% endif %}
 {% endblock %}
 {% block content %}
-<section class="page">
+<section class="page success-page{% if not paid %} success-pending{% endif %}">
   <div class="container narrow">
     <div class="panel">
       {% if paid %}
-        <span class="eyebrow">Payment confirmed</span>
-        <h1 class="mt-2">Your subscription code</h1>
+        <div class="success-head">
+          <span class="success-mark" aria-hidden="true">✓</span>
+          <div>
+            <span class="eyebrow">Payment confirmed</span>
+            <h1 class="mt-2">Your subscription code</h1>
+          </div>
+        </div>
         <p class="lead">
           Enter this code in Moonlight Studio. The first activation starts the
           term; every device on the code shares the same expiry and daily hours.
         </p>
 
         <div class="code-box">
-          <span class="code" id="code-value">{{ code }}</span>
+          <div class="code-wrap">
+            <span class="code-label">Activation code</span>
+            <span class="code" id="code-value">{{ code }}</span>
+          </div>
           <button class="btn btn-secondary" type="button" data-copy="#code-value">
             Copy code
           </button>

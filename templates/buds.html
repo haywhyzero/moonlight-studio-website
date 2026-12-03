@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex, nofollow, nosnippet, noarchive">
 {% endblock %}
 {% block content %}
-<section class="page">
+<section class="page buds-page">
   <div class="container">
     <div class="section-head">
       <span class="eyebrow">One-Time Passes</span>
@@ -49,6 +49,7 @@
           <input type="hidden" name="plan_id" value="{{ plan.id }}">
           <input type="hidden" name="term" value="single_use">
           <input class="input" type="email" name="email" required
+                 inputmode="email" autocapitalize="none" spellcheck="false"
                  autocomplete="email" placeholder="Email for your receipt">
           <button class="btn {% if plan.recommended %}btn-primary{% else %}btn-secondary{% endif %} btn-block"
                   type="submit" {% if not payment_ready %}disabled{% endif %}>

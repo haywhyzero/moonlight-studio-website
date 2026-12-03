@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Pricing — Moonlight Studio{% endblock %}
 {% block content %}
-<section class="page">
+<section class="page pricing-page">
   <div class="container">
     <div class="section-head">
       <span class="eyebrow">Plans</span>
@@ -24,14 +24,17 @@
       </div>
     {% endif %}
 
-    <div class="billing-toggle" role="group" aria-label="Billing term">
-      <button type="button" class="active" data-term="monthly">Monthly</button>
-      <button type="button" data-term="six_months">
-        6 months <span class="save-pill">−15%</span>
-      </button>
-      <button type="button" data-term="yearly">
-        12 months <span class="save-pill">−25%</span>
-      </button>
+    <div class="billing-bar">
+      <div class="billing-toggle" role="group" aria-label="Billing term">
+        <button type="button" class="active" data-term="monthly" aria-pressed="true">Monthly</button>
+        <button type="button" data-term="six_months" aria-pressed="false">
+          6 months <span class="save-pill">−15%</span>
+        </button>
+        <button type="button" data-term="yearly" aria-pressed="false">
+          12 months <span class="save-pill">−25%</span>
+        </button>
+      </div>
+      <p class="billing-hint">Prices update instantly for every plan.</p>
     </div>
 
     <div class="price-grid">
@@ -59,6 +62,7 @@
           <input type="hidden" name="plan_id" value="{{ plan.id }}">
           <input type="hidden" name="term" value="monthly" data-term-input>
           <input class="input" type="email" name="email" required
+                 inputmode="email" autocapitalize="none" spellcheck="false"
                  autocomplete="email" placeholder="Email for your receipt">
           <button class="btn {% if plan.recommended %}btn-primary{% else %}btn-secondary{% endif %} btn-block"
                   type="submit" {% if not payment_ready %}disabled{% endif %}>
