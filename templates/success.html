@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{{ title }} — Moonlight Studio{% endblock %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ title }} &mdash; Moonlight Studio{% endblock %}
 {% block head %}
   {% if not paid %}<meta http-equiv="refresh" content="5">{% endif %}
 {% endblock %}
@@ -9,10 +10,10 @@
     <div class="panel">
       {% if paid %}
         <div class="success-head">
-          <span class="success-mark" aria-hidden="true">✓</span>
+          <span class="success-mark" aria-hidden="true">{{ icon('check') }}</span>
           <div>
             <span class="eyebrow">Payment confirmed</span>
-            <h1 class="mt-2">Your subscription code</h1>
+            <h1 class="mt-2">Your activation code</h1>
           </div>
         </div>
         <p class="lead">
@@ -29,6 +30,7 @@
             Copy code
           </button>
         </div>
+        <span class="copy-status" role="status" aria-live="polite" data-copy-status></span>
 
         <div class="notice">
           Keep this code private. Anyone with it can activate the plan on up to
@@ -59,8 +61,8 @@
             <p>Paste all four groups. Hyphens and spaces are ignored.</p>
           </article>
           <article class="step">
-            <h3>Start creating</h3>
-            <p>Your plan, expiry, and remaining daily hours appear in Settings → Account.</p>
+            <h3>Start a session</h3>
+            <p>Your plan, expiry and remaining daily hours appear in Settings → Account.</p>
           </article>
         </div>
       {% else %}

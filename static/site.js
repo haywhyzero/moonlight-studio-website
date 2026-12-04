@@ -39,20 +39,53 @@
     button.addEventListener("click", () => selectTerm(button.dataset.term));
   });
 
+  const header = document.querySelector("[data-site-header]");
+  const navToggle = header && header.querySelector(".nav-toggle");
+
+  if (header && navToggle) {
+    const setMenu = (open) => {
+      header.classList.toggle("nav-open", open);
+      navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+
+    navToggle.addEventListener("click", () => {
+      setMenu(navToggle.getAttribute("aria-expanded") !== "true");
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && header.classList.contains("nav-open")) {
+        setMenu(false);
+        navToggle.focus();
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      if (window.innerWidth > 900) setMenu(false);
+    });
+  }
+
   document.querySelectorAll("[data-copy]").forEach((button) => {
     button.addEventListener("click", async () => {
       const target = document.querySelector(button.dataset.copy);
       if (!target) return;
+      const status = button.closest(".panel")
+        ? button.closest(".panel").querySelector("[data-copy-status]")
+        : null;
       const value = target.textContent.trim();
+
       try {
         await navigator.clipboard.writeText(value);
-        const original = button.textContent;
-        button.textContent = "Copied";
+        if (status) status.textContent = "Copied to clipboard.";
         setTimeout(() => {
-          button.textContent = original;
-        }, 1600);
+          if (status) status.textContent = "";
+        }, 2000);
       } catch {
-        button.textContent = "Select and copy";
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        if (status) status.textContent = "Selected. Press Ctrl+C to copy.";
       }
     });
   });

@@ -1,0 +1,40 @@
+{# Inline SVG icon set. Stroke icons on a 24x24 grid, sized by CSS. #}
+{% macro icon(name, class_name="") -%}
+<svg class="icon{% if class_name %} {{ class_name }}{% endif %}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+{%- if name == "download" -%}
+<path d="M12 3v12"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 20h16"/>
+{%- elif name == "mic" -%}
+<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>
+{%- elif name == "face" -%}
+<path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M9.5 15a3.5 3.5 0 0 0 5 0"/>
+{%- elif name == "camera" -%}
+<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5z"/>
+{%- elif name == "video-call" -%}
+<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-2.5v9L15 14z"/><circle cx="9" cy="10.5" r="1.5"/><path d="M6.5 15a3 3 0 0 1 5 0"/>
+{%- elif name == "lock" -%}
+<rect x="4.5" y="10" width="15" height="10.5" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/>
+{%- elif name == "bolt" -%}
+<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>
+{%- elif name == "check" -%}
+<path d="m5 12.5 4.5 4.5L19 7"/>
+{%- elif name == "key" -%}
+<circle cx="8" cy="16" r="4"/><path d="m11 13 8-8"/><path d="m16 5 3 3"/>
+{%- elif name == "play-circle" -%}
+<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/>
+{%- elif name == "gamepad" -%}
+<rect x="2.5" y="7" width="19" height="10" rx="5"/><path d="M7 10v4"/><path d="M5 12h4"/><circle cx="16" cy="11" r=".8"/><circle cx="18" cy="13" r=".8"/>
+{%- elif name == "broadcast" -%}
+<circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a9 9 0 0 0 0 13"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+{%- elif name == "globe" -%}
+<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/>
+{%- elif name == "chat" -%}
+<path d="M4.5 4h15v11l-4 4h-4l-3 3v-3h-4z"/><path d="M9.5 8.5v4"/><path d="M14.5 8.5v4"/>
+{%- elif name == "users" -%}
+<circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path d="M16 5.5a3 3 0 0 1 0 5"/><path d="M17.5 14.5a5 5 0 0 1 3 4.5"/>
+{%- elif name == "play" -%}
+<rect x="2.5" y="4.5" width="19" height="15" rx="4"/><path d="m10 9 5 3-5 3z"/>
+{%- elif name == "send" -%}
+<path d="M21.5 2.5 10.5 13.5"/><path d="m21.5 2.5-7 19-4-8.5-8.5-4z"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}

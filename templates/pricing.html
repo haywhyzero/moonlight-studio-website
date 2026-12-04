@@ -5,10 +5,10 @@
   <div class="container">
     <div class="section-head">
       <span class="eyebrow">Plans</span>
-      <h1 class="mt-2">Pick the hours you actually use.</h1>
+      <h1>Pick the hours you actually use.</h1>
       <p class="lead">
-        Every plan unlocks the full studio. Longer terms save more, and daily
-        limits keep costs predictable for you and for us.
+        Every plan includes the full studio. Longer terms cost less per month,
+        and daily limits keep a session predictable.
       </p>
     </div>
 
@@ -34,7 +34,6 @@
           12 months <span class="save-pill">−25%</span>
         </button>
       </div>
-      <p class="billing-hint">Prices update instantly for every plan.</p>
     </div>
 
     <div class="price-grid">
@@ -61,15 +60,16 @@
         <form class="plan-form" method="post" action="/checkout">
           <input type="hidden" name="plan_id" value="{{ plan.id }}">
           <input type="hidden" name="term" value="monthly" data-term-input>
-          <input class="input" type="email" name="email" required
+          <label class="field-label" for="email-{{ plan.id }}">Email for your receipt</label>
+          <input class="input" id="email-{{ plan.id }}" type="email" name="email" required
                  inputmode="email" autocapitalize="none" spellcheck="false"
-                 autocomplete="email" placeholder="Email for your receipt">
+                 autocomplete="email" placeholder="you@example.com">
           <button class="btn {% if plan.recommended %}btn-primary{% else %}btn-secondary{% endif %} btn-block"
                   type="submit" {% if not payment_ready %}disabled{% endif %}>
-            Continue to secure checkout
+            Continue to checkout
           </button>
         </form>
-        <p class="form-note">Code appears after payment. Activation starts the term.</p>
+        <p class="form-note">The code appears after payment. Activation starts the term.</p>
       </article>
       {% endfor %}
     </div>
@@ -77,7 +77,7 @@
     <div class="grid-3 mt-3">
       <div class="card">
         <h3>What counts as studio time?</h3>
-        <p>Only while the pipeline is running and processing. Browsing settings, editing profiles, and previewing a still image do not count.</p>
+        <p>Only while the pipeline is running and processing. Browsing settings, editing profiles and previewing a still image do not count.</p>
       </div>
       <div class="card">
         <h3>What resets each day?</h3>
@@ -85,7 +85,7 @@
       </div>
       <div class="card">
         <h3>Can I change plans?</h3>
-        <p>Finish the current term, then activate a new code. We do not auto-charge or auto-renew — every purchase is explicit.</p>
+        <p>Finish the current term, then activate a new code. Nothing auto-charges or auto-renews; every purchase is explicit.</p>
       </div>
     </div>
 
@@ -94,11 +94,11 @@
       <div class="steps mt-2">
         <article class="step">
           <h3>Pay on this site</h3>
-          <p>Paystack or Flutterwave handles the card, transfer, or USSD payment. We never receive card details.</p>
+          <p>Paystack or Flutterwave handles the card, transfer or USSD payment. We never receive card details.</p>
         </article>
         <article class="step">
           <h3>Copy your code</h3>
-          <p>The success page shows an activation code like <span class="faint">ML-XXXX-XXXX-XXXX</span>. Keep it private; it can activate your plan's full device count.</p>
+          <p>The success page shows an activation code like <span class="faint">ML-XXXX-XXXX-XXXX</span>. Keep it private; it can activate the plan's full device count.</p>
         </article>
         <article class="step">
           <h3>Enter it in the app</h3>

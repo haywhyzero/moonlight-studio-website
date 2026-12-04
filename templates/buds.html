@@ -8,11 +8,11 @@
 <section class="page buds-page">
   <div class="container">
     <div class="section-head">
-      <span class="eyebrow">One-Time Passes</span>
-      <h1 class="mt-2">Grab a pass, go live.</h1>
+      <span class="eyebrow">One-time passes</span>
+      <h1>Studio time, bought once.</h1>
       <p class="lead">
-        Each pass gives a fixed block of studio time — no subscription, no renewal.
-        Once your hours are used up the pass is fully exhausted.
+        Each pass is a fixed block of studio time. No subscription and no
+        renewal. When your hours are used up, the pass is exhausted.
       </p>
     </div>
 
@@ -43,20 +43,21 @@
           {% for feature in plan.features %}
             <li>{{ feature }}</li>
           {% endfor %}
-          <li>{{ plan.maxWidth }}&times;{{ plan.maxHeight }} &middot; up to {{ plan.maxFps }} fps</li>
+          <li>{{ plan.maxWidth }}×{{ plan.maxHeight }} · up to {{ plan.maxFps }} fps</li>
         </ul>
         <form class="plan-form" method="post" action="/checkout">
           <input type="hidden" name="plan_id" value="{{ plan.id }}">
           <input type="hidden" name="term" value="single_use">
-          <input class="input" type="email" name="email" required
+          <label class="field-label" for="email-{{ plan.id }}">Email for your receipt</label>
+          <input class="input" id="email-{{ plan.id }}" type="email" name="email" required
                  inputmode="email" autocapitalize="none" spellcheck="false"
-                 autocomplete="email" placeholder="Email for your receipt">
+                 autocomplete="email" placeholder="you@example.com">
           <button class="btn {% if plan.recommended %}btn-primary{% else %}btn-secondary{% endif %} btn-block"
                   type="submit" {% if not payment_ready %}disabled{% endif %}>
             Get this pass
           </button>
         </form>
-        <p class="form-note">Code delivered after payment. Activation locks it to one device.</p>
+        <p class="form-note">The code is delivered after payment. Activation locks it to one device.</p>
       </article>
       {% endfor %}
     </div>
@@ -74,7 +75,7 @@
         </article>
         <article class="step">
           <h3>Use your hours</h3>
-          <p>Your lifetime limit counts down whenever the studio pipeline is running. When hours reach zero the pass is fully exhausted — no resets, no renewals.</p>
+          <p>Your lifetime limit counts down whenever the studio pipeline is running. At zero the pass is exhausted: no resets, no renewals.</p>
         </article>
       </div>
     </div>
@@ -86,11 +87,11 @@
       </div>
       <div class="card">
         <h3>What counts as studio time?</h3>
-        <p>Only while the AI pipeline is actively running. Idle preview, settings editing, or paused sessions do not consume your hours.</p>
+        <p>Only while the AI pipeline is actively running. Idle preview, settings editing or paused sessions do not consume your hours.</p>
       </div>
       <div class="card">
         <h3>Do hours expire?</h3>
-        <p>Yes — passes expire 30 days after first activation regardless of how many hours remain, so activate when you are ready to use them.</p>
+        <p>Yes. Passes expire 30 days after first activation regardless of how many hours remain, so activate when you are ready to use them.</p>
       </div>
     </div>
   </div>

@@ -3,25 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#07070f">
+  <meta name="theme-color" content="#07080d">
+  <meta name="color-scheme" content="dark">
   <title>{% block title %}Moonlight Studio{% endblock %}</title>
-  <meta name="description" content="{% block description %}Real-time AI avatar and voice studio for Windows. Local-first, private, and built for live calls.{% endblock %}">
+  <meta name="description" content="{% block description %}Live avatar and voice studio for Windows. Your webcam and microphone become a real camera and microphone for Discord, Zoom, OBS and Meet.{% endblock %}">
   <link rel="icon" href="/static/branding/icon-nobg.png" type="image/png">
   <link rel="stylesheet" href="/static/styles.css">
   {% block head %}{% endblock %}
 </head>
 <body>
-  <header class="site-header">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" data-site-header>
     <div class="container nav">
       <a class="brand" href="/">
         <img src="/static/branding/icon-nobg.png" alt="">
         <span>Moonlight<small>STUDIO</small></span>
       </a>
-      <nav class="nav-links" aria-label="Main">
-        <a href="/#features" class="{% if current_path == '/' %}active{% endif %}">Features</a>
-        <a href="/pricing" class="{% if current_path == '/pricing' %}active{% endif %}">Pricing</a>
-        <a href="/requirements" class="{% if current_path == '/requirements' %}active{% endif %}">Requirements</a>
-        <a href="/activate" class="{% if current_path == '/activate' %}active{% endif %}">Activate</a>
+
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-menu" aria-label="Menu">
+        <span></span><span></span><span></span>
+      </button>
+
+      <nav class="nav-links" id="nav-menu" aria-label="Main">
+        <a href="/#features"{% if current_path == '/' %} class="active" aria-current="page"{% endif %}>Features</a>
+        <a href="/pricing"{% if current_path == '/pricing' %} class="active" aria-current="page"{% endif %}>Pricing</a>
+        <a href="/requirements"{% if current_path == '/requirements' %} class="active" aria-current="page"{% endif %}>Requirements</a>
+        <a href="/activate"{% if current_path == '/activate' %} class="active" aria-current="page"{% endif %}>Activate</a>
         {% if download_url %}
           <a class="btn btn-primary" href="/download/windows">Download for Windows</a>
         {% else %}
@@ -31,7 +39,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     {% block content %}{% endblock %}
   </main>
 
@@ -39,7 +47,7 @@
     <div class="container footer-grid">
       <div>
         <strong>Moonlight Studio</strong><br>
-        Local-first AI avatar and voice studio for Windows.
+        Avatar and voice studio for Windows. Local engines by default.
       </div>
       <div class="footer-links">
         <a href="/pricing">Pricing</a>

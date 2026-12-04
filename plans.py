@@ -123,7 +123,7 @@ PLANS: dict[str, Plan] = {
     "bud_spark": Plan(
         id="bud_spark",
         name="Spark Pass",
-        tagline="One hour of studio magic.",
+        tagline="One hour in the studio.",
         monthly_price_kobo=1_000_000,  # NGN 10,000
         daily_hours=1,
         max_devices=1,
