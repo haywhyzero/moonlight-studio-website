@@ -8,11 +8,11 @@
 <section class="page buds-page">
   <div class="container">
     <div class="section-head">
-      <span class="eyebrow">One-time passes</span>
+      <span class="eyebrow">Studio passes</span>
       <h1>Studio time, bought once.</h1>
       <p class="lead">
-        Each pass is a fixed block of studio time. No subscription and no
-        renewal. When your hours are used up, the pass is exhausted.
+        Hour passes are fixed blocks of lifetime studio time. The Monthly Pass
+        gives you a fresh daily allowance for 30 days. Neither renews itself.
       </p>
     </div>
 
@@ -36,9 +36,17 @@
         <p class="plan-tagline">{{ plan.tagline }}</p>
         <div class="price">
           <strong>{{ price_ngn(plan.monthlyPriceKobo) }}</strong>
+          {% if plan.durationDays %}
+          <span>{{ plan.durationDays }} days</span>
+          {% else %}
           <span>one-time</span>
+          {% endif %}
         </div>
+        {% if plan.durationDays %}
+        <div class="price-sub buds-price-sub">Monthly pass &middot; 1 device &middot; no auto-renewal</div>
+        {% else %}
         <div class="price-sub buds-price-sub">Single pass &middot; 1 device &middot; no renewal</div>
+        {% endif %}
         <ul class="plan-features">
           {% for feature in plan.features %}
             <li>{{ feature }}</li>
@@ -75,7 +83,7 @@
         </article>
         <article class="step">
           <h3>Use your hours</h3>
-          <p>Your lifetime limit counts down whenever the studio pipeline is running. At zero the pass is exhausted: no resets, no renewals.</p>
+          <p>Hour passes count down a lifetime limit whenever the studio pipeline is running. The Monthly Pass gives 2 hours and 10 cloud GPU minutes every day for 30 days. Nothing renews automatically.</p>
         </article>
       </div>
     </div>
@@ -91,7 +99,7 @@
       </div>
       <div class="card">
         <h3>Do hours expire?</h3>
-        <p>Yes. Passes expire 30 days after first activation regardless of how many hours remain, so activate when you are ready to use them.</p>
+        <p>Yes. Passes expire 30 days after first activation. Hour passes keep any unused lifetime hours until then; the Monthly Pass resets its daily allowance and does not roll unused time over.</p>
       </div>
     </div>
   </div>

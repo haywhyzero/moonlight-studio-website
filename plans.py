@@ -34,6 +34,10 @@ class Plan:
     features: tuple[str, ...] = field(default_factory=tuple)
     recommended: bool = False
     is_single_use: bool = False
+    # True for the hour passes: one lifetime pool that never resets. The
+    # monthly pass is a single payment too, but its limits reset daily.
+    is_lifetime: bool = False
+    duration_days: int | None = None
 
     def price_for(self, term: str) -> int:
         if self.is_single_use:
@@ -69,11 +73,12 @@ PLANS: dict[str, Plan] = {
         max_width=1280,
         max_height=720,
         max_fps=24,
-        cloud_minutes=0,
+        cloud_minutes=30,
         features=(
             "2 hours of studio time per day",
             "720p / 24 fps output",
             "1 device",
+            "30 cloud GPU minutes per day",
             "Local engines and live DSP voice effects",
             "Virtual camera and VB-CABLE microphone output",
         ),
@@ -94,7 +99,7 @@ PLANS: dict[str, Plan] = {
             "1080p / 30 fps output",
             "2 devices sharing one daily pool",
             "Every local engine, including the voice library",
-            "60 cloud GPU minutes each month",
+            "60 cloud GPU minutes per day",
             "Priority email support",
         ),
         recommended=True,
@@ -109,13 +114,13 @@ PLANS: dict[str, Plan] = {
         max_width=1920,
         max_height=1080,
         max_fps=60,
-        cloud_minutes=240,
+        cloud_minutes=120,
         features=(
             "8 hours of studio time per day",
             "1080p / 60 fps output",
             "3 devices sharing one daily pool",
             "All local and cloud engines",
-            "240 cloud GPU minutes each month",
+            "120 cloud GPU minutes per day",
             "Priority support and early features",
         ),
     ),
@@ -139,6 +144,7 @@ PLANS: dict[str, Plan] = {
             "Real MeanVC2 & Beatrice v2 voice engines",
         ),
         is_single_use=True,
+        is_lifetime=True,
     ),
     "bud_glow": Plan(
         id="bud_glow",
@@ -159,6 +165,7 @@ PLANS: dict[str, Plan] = {
             "Real MeanVC2 & Beatrice v2 voice engines",
         ),
         is_single_use=True,
+        is_lifetime=True,
     ),
     "bud_prime": Plan(
         id="bud_prime",
@@ -181,6 +188,28 @@ PLANS: dict[str, Plan] = {
         ),
         recommended=True,
         is_single_use=True,
+        is_lifetime=True,
+    ),
+    "bud_month": Plan(
+        id="bud_month",
+        name="Monthly Pass",
+        tagline="A fresh studio allowance every day for 30 days.",
+        monthly_price_kobo=7_000_000,  # NGN 70,000
+        daily_hours=2,
+        max_devices=1,
+        max_width=1920,
+        max_height=1080,
+        max_fps=30,
+        cloud_minutes=10,
+        features=(
+            "2 hours of studio time per day for 30 days",
+            "1080p / 30 fps output",
+            "1 device",
+            "10 cloud GPU minutes per day",
+            "Real MeanVC2 & Beatrice v2 voice engines",
+        ),
+        is_single_use=True,
+        duration_days=30,
     ),
 }
 

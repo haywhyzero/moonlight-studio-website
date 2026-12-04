@@ -326,7 +326,7 @@
           <div class="summary-row"><span>Allowed devices</span><strong>{{ plan.maxDevices }} device{% if plan.maxDevices != 1 %}s{% endif %}</strong></div>
           <div class="summary-row"><span>Max resolution</span><strong>{{ plan.maxWidth }}×{{ plan.maxHeight }} at {{ plan.maxFps }} fps</strong></div>
           {% if plan.cloudMinutes %}
-          <div class="summary-row"><span>Cloud GPU minutes</span><strong>{{ plan.cloudMinutes }} min / month</strong></div>
+          <div class="summary-row"><span>Cloud GPU minutes</span><strong>{{ plan.cloudMinutes }} min / day</strong></div>
           {% endif %}
         </div>
 
@@ -355,7 +355,7 @@
 
       <details>
         <summary>How does the daily studio allowance work?</summary>
-        <p>Your daily allowance (2, 4 or 8 hours depending on the plan) measures active live camera and voice transformation time. When it runs out, the pipeline stops and the limit resets at 00:00 UTC. The app stays open, so you can still edit profiles and test audio.</p>
+        <p>Your daily local allowance (2, 4 or 8 hours depending on the plan) and daily cloud GPU minutes both measure active live camera and voice transformation time. When either runs out, that engine stops until the allowances reset at 00:00 UTC. The app stays open, so you can still edit profiles and test audio.</p>
       </details>
 
       <details>

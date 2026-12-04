@@ -132,6 +132,8 @@ class LicenseService:
                     "features": list(plan.features),
                     "recommended": plan.recommended,
                     "isSingleUse": plan.is_single_use,
+                    "isLifetime": plan.is_lifetime,
+                    "durationDays": plan.duration_days,
                     "terms": {
                         term: {
                             "label": spec["label"],
@@ -383,6 +385,12 @@ class LicenseService:
         return _row(row) if row else {}
 
     # ------------------------------------------------------------- activation
+    @staticmethod
+    def _expiry_for(plan: Plan, starts: datetime, term: str) -> datetime:
+        if plan.duration_days:
+            return starts + timedelta(days=plan.duration_days)
+        return add_months(starts, plan.months_for(term))
+
     def activate(
         self, *, code: str, device_id: str, device_name: str = ""
     ) -> dict[str, Any]:
@@ -506,13 +514,13 @@ class LicenseService:
                     expires = parse_iso(first["expires_at"])
                 elif code_row["redeemed_at"]:
                     starts = parse_iso(code_row["redeemed_at"])
-                    expires = add_months(
-                        starts, plan.months_for(code_row["term"])
+                    expires = self._expiry_for(
+                        plan, starts, code_row["term"]
                     )
                 else:
                     starts = now
-                    expires = add_months(
-                        starts, plan.months_for(code_row["term"])
+                    expires = self._expiry_for(
+                        plan, starts, code_row["term"]
                     )
                 if expires <= now:
                     raise LicenseError(
@@ -763,8 +771,9 @@ class LicenseService:
     #
     # Cloud GPU minutes are billed as wall-clock time of an authenticated
     # JoyAI WebSocket: the unit is one second of open cloud session, matching
-    # the plan's "cloud GPU minutes" wording. Subscriptions reset the counter
-    # per UTC calendar month; single-use passes get one lifetime allowance.
+    # the plan's "cloud GPU minutes" wording. Subscriptions and the monthly
+    # Buds pass reset the counter per UTC calendar day; lifetime hour passes
+    # get one pool that never resets.
     #
     # Accounting is reservation based. `cloud_usage` holds committed seconds;
     # `cloud_sessions` holds seconds reserved by live sockets. A session that
@@ -773,7 +782,7 @@ class LicenseService:
 
     @staticmethod
     def _cloud_period(plan: Plan, now: datetime) -> str:
-        return "lifetime" if plan.is_single_use else now.strftime("%Y-%m")
+        return "lifetime" if plan.is_lifetime else now.date().isoformat()
 
     @staticmethod
     def _cloud_limit_seconds(plan: Plan) -> int:
@@ -804,7 +813,6 @@ class LicenseService:
         self,
         connection: sqlite3.Connection,
         code_id: str,
-        period: str,
         now: datetime,
         *,
         exclude_session_id: str | None = None,
@@ -815,9 +823,9 @@ class LicenseService:
         rows = connection.execute(
             """
             SELECT * FROM cloud_sessions
-            WHERE code_id = ? AND period = ? AND status = 'active'
+            WHERE code_id = ? AND status = 'active'
             """,
-            (code_id, period),
+            (code_id,),
         ).fetchall()
         for row in rows:
             if exclude_session_id and row["id"] == exclude_session_id:
@@ -832,8 +840,10 @@ class LicenseService:
                 continue
             reserved = max(0, int(row["reserved_seconds"]))
             if reserved:
+                # Commit to the day the session opened; an abandoned session
+                # from a previous day must not consume today's allowance.
                 self._commit_cloud_seconds(
-                    connection, code_id, period, reserved, now
+                    connection, code_id, row["period"], reserved, now
                 )
             connection.execute(
                 """
@@ -853,7 +863,7 @@ class LicenseService:
         now = utcnow()
         period = self._cloud_period(plan, now)
         self._reap_stale_cloud_sessions(
-            connection, entitlement["code_id"], period, now
+            connection, entitlement["code_id"], now
         )
         committed_row = connection.execute(
             """
@@ -991,6 +1001,27 @@ class LicenseService:
                             code="session_conflict",
                         )
                     if existing["status"] == "active":
+                        if existing["period"] != period:
+                            reserved = max(
+                                0, int(existing["reserved_seconds"])
+                            )
+                            if reserved:
+                                self._commit_cloud_seconds(
+                                    connection,
+                                    entitlement["code_id"],
+                                    existing["period"],
+                                    reserved,
+                                    now,
+                                )
+                            connection.execute(
+                                """
+                                UPDATE cloud_sessions
+                                SET period = ?, reserved_seconds = 0,
+                                    last_seen_at = ?
+                                WHERE id = ?
+                                """,
+                                (period, iso(now), session_id),
+                            )
                         state = self._cloud_state(
                             connection, entitlement, plan
                         )
@@ -1010,8 +1041,8 @@ class LicenseService:
                 state = self._cloud_state(connection, entitlement, plan)
                 if state["remainingSeconds"] <= 0:
                     raise LicenseError(
-                        "Cloud GPU minutes are exhausted for this billing "
-                        "period. Buy a new plan or wait for the next month.",
+                        "Cloud GPU minutes are exhausted for today. Wait for "
+                        "the daily reset or buy a new plan.",
                         status_code=402,
                         code="cloud_exhausted",
                     )
@@ -1088,21 +1119,46 @@ class LicenseService:
                     }
 
                 period = session["period"]
-                try:
-                    last_seen = parse_iso(session["last_seen_at"])
-                    elapsed = int(
-                        max(0, (now - last_seen).total_seconds())
-                    )
-                except ValueError:
+                current = max(0, int(session["reserved_seconds"]))
+                current_period = self._cloud_period(plan, now)
+                if period != current_period:
+                    # A session open across 00:00 UTC starts the new day with
+                    # a fresh allowance. Commit what it used to the old day
+                    # and stop billing the boundary gap to either day.
+                    if current:
+                        self._commit_cloud_seconds(
+                            connection,
+                            entitlement["code_id"],
+                            period,
+                            current,
+                            now,
+                        )
+                    current = 0
                     elapsed = 0
-                elapsed = min(
-                    elapsed, self.settings.max_usage_delta_seconds
-                )
+                    period = current_period
+                    connection.execute(
+                        """
+                        UPDATE cloud_sessions
+                        SET period = ?, reserved_seconds = 0, last_seen_at = ?
+                        WHERE id = ?
+                        """,
+                        (period, iso(now), session_id),
+                    )
+                else:
+                    try:
+                        last_seen = parse_iso(session["last_seen_at"])
+                        elapsed = int(
+                            max(0, (now - last_seen).total_seconds())
+                        )
+                    except ValueError:
+                        elapsed = 0
+                    elapsed = min(
+                        elapsed, self.settings.max_usage_delta_seconds
+                    )
 
                 self._reap_stale_cloud_sessions(
                     connection,
                     entitlement["code_id"],
-                    period,
                     now,
                     exclude_session_id=session_id,
                 )
@@ -1127,7 +1183,6 @@ class LicenseService:
                     int(others_row["total"]) if others_row else 0
                 )
                 limit = self._cloud_limit_seconds(plan)
-                current = max(0, int(session["reserved_seconds"]))
                 headroom = max(
                     0, limit - used - other_reserved - current
                 )
@@ -1300,7 +1355,7 @@ class LicenseService:
         plan: Plan,
         day: str,
     ) -> dict[str, Any]:
-        if plan.is_single_use:
+        if plan.is_lifetime:
             # Lifetime total across every day — once exhausted, it's gone forever.
             total_row = connection.execute(
                 "SELECT COALESCE(SUM(seconds), 0) AS total FROM usage_daily"

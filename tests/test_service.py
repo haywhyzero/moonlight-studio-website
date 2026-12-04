@@ -14,15 +14,15 @@ try:
     from server.config import Settings
     from server.db import Database
     from server.payments import PaymentVerification
-    from server.plans import add_months
-    from server.security import iso, utcnow
+    from server.plans import add_months, get_plan
+    from server.security import iso, parse_iso, utcnow
     from server.service import LicenseError, LicenseService
 except ModuleNotFoundError:
     from config import Settings
     from db import Database
     from payments import PaymentVerification
-    from plans import add_months
-    from security import iso, utcnow
+    from plans import add_months, get_plan
+    from security import iso, parse_iso, utcnow
     from service import LicenseError, LicenseService
 
 
@@ -302,6 +302,46 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(yearly, ((monthly * 12 * 75 + 5_000) // 10_000) * 100)
         self.assertEqual(monthly, 300_000 * 100)
 
+    def test_plan_cloud_allowances_are_daily_minutes(self) -> None:
+        self.assertEqual(get_plan("starter").cloud_minutes, 30)
+        self.assertEqual(get_plan("creator").cloud_minutes, 60)
+        self.assertEqual(get_plan("studio").cloud_minutes, 120)
+
+    def test_buds_monthly_plan_price_duration_and_daily_limits(self) -> None:
+        plan = get_plan("bud_month")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.name, "Monthly Pass")
+        self.assertEqual(plan.monthly_price_kobo, 7_000_000)
+        self.assertEqual(plan.duration_days, 30)
+        self.assertEqual(plan.daily_hours, 2)
+        self.assertEqual(plan.cloud_minutes, 10)
+        self.assertEqual(plan.max_devices, 1)
+        self.assertEqual((plan.max_width, plan.max_height, plan.max_fps), (1920, 1080, 30))
+
+        public_ids = {p["id"] for p in self.service.plan_payloads()}
+        buds_ids = {
+            p["id"] for p in self.service.plan_payloads(include_single_use=True)
+        }
+        self.assertNotIn("bud_month", public_ids)
+        self.assertIn("bud_month", buds_ids)
+
+        order, _ = self._paid_order(plan_id="bud_month", term="single_use")
+        self.assertEqual(order["amount_kobo"], 7_000_000)
+        activated = self.service.activate(
+            code=self.service.code_for_order(order), device_id="device-a"
+        )
+        starts = parse_iso(activated["entitlement"]["startsAt"])
+        expires = parse_iso(activated["entitlement"]["expiresAt"])
+        self.assertEqual(expires - starts, timedelta(days=30))
+        self.assertEqual(activated["usage"]["remainingSeconds"], 2 * 3600)
+
+        started = self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="bud-month-session",
+        )
+        self.assertEqual(started["limitSeconds"], 10 * 60)
+
     def test_add_months_clamps_end_of_month(self) -> None:
         start = utcnow().replace(
             year=2026, month=1, day=31, hour=10, minute=0, second=0, microsecond=0
@@ -403,15 +443,69 @@ class ServiceTest(unittest.TestCase):
             ).fetchone()["total"]
         return {"used": int(used), "reserved": int(reserved)}
 
-    def test_starter_plan_cannot_start_a_cloud_session(self) -> None:
+    def test_starter_plan_gets_thirty_cloud_minutes_per_day(self) -> None:
         activated = self._activate("starter")
-        with self.assertRaises(LicenseError) as raised:
-            self.service.start_cloud_session(
-                token=activated["token"],
-                device_id="device-a",
-                session_id="session-1",
+        started = self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="session-1",
+        )
+        self.assertTrue(started["active"])
+        self.assertEqual(started["limitSeconds"], 30 * 60)
+        self.assertEqual(started["remainingSeconds"], 30 * 60)
+        self.assertEqual(started["period"], utcnow().date().isoformat())
+
+    def test_studio_plan_gets_two_cloud_hours_per_day(self) -> None:
+        activated = self._activate("studio")
+        started = self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="studio-session",
+        )
+        self.assertEqual(started["limitSeconds"], 120 * 60)
+
+    def test_cloud_allowance_resets_on_the_next_utc_day(self) -> None:
+        activated = self._activate("creator")
+        self.service.start_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="daily",
+        )
+        self._age_session("daily", 90)
+        self.service.heartbeat_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="daily",
+        )
+        self.service.end_cloud_session(
+            token=activated["token"],
+            device_id="device-a",
+            session_id="daily",
+        )
+        before = self.service.validate_gateway_entitlement(
+            token=activated["token"], device_id="device-a"
+        )
+        self.assertEqual(before["usedSeconds"], 90)
+        self.assertEqual(before["remainingSeconds"], 60 * 60 - 90)
+
+        # Move the committed row to a previous day, as if the clock advanced.
+        with self.database.connect() as connection:
+            entitlement = connection.execute(
+                "SELECT code_id FROM entitlements WHERE id = ?",
+                (activated["entitlement"]["id"],),
+            ).fetchone()
+            connection.execute(
+                "UPDATE cloud_usage SET period = ? WHERE code_id = ?",
+                ("2000-01-01", entitlement["code_id"]),
             )
-        self.assertEqual(raised.exception.code, "cloud_not_included")
+            connection.commit()
+
+        after = self.service.validate_gateway_entitlement(
+            token=activated["token"], device_id="device-a"
+        )
+        self.assertEqual(after["period"], utcnow().date().isoformat())
+        self.assertEqual(after["usedSeconds"], 0)
+        self.assertEqual(after["remainingSeconds"], 60 * 60)
 
     def test_cloud_session_reserves_charges_and_commits_once(self) -> None:
         activated = self._activate("creator")
@@ -507,7 +601,7 @@ class ServiceTest(unittest.TestCase):
             token=second["token"], device_id="device-b", session_id="b"
         )
 
-        # Session A has already reserved all but 100 seconds of the monthly
+        # Session A has already reserved all but 100 seconds of the daily
         # allowance. Session B's next heartbeat may only take the remainder.
         self._set_session_reserved("a", 3500)
         self._age_session("b", 100)

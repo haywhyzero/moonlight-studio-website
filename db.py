@@ -95,9 +95,10 @@ CREATE TABLE IF NOT EXISTS usage_events (
     created_at TEXT NOT NULL
 );
 
--- Cloud GPU minutes are a separate resource from studio time. A subscription
--- gets its allowance per UTC calendar month; a single-use pass gets it once.
--- `period` is 'YYYY-MM' or 'lifetime'.
+-- Cloud GPU minutes are a separate resource from studio time. Subscriptions
+-- and the monthly Buds pass get a fresh allowance per UTC calendar day; an
+-- hour pass gets one lifetime allowance. `period` is 'YYYY-MM-DD' or
+-- 'lifetime'.
 CREATE TABLE IF NOT EXISTS cloud_usage (
     code_id TEXT NOT NULL REFERENCES subscription_codes(id),
     period TEXT NOT NULL,

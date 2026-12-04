@@ -32,6 +32,7 @@ class AppTest(unittest.TestCase):
             payment_provider="mock",
             public_base_url="http://testserver",
             gateway_secret="test-gateway-secret",
+            buds_access_token="test-buds",
         )
         self.app = create_app(self.settings)
         self.client = TestClient(self.app)
@@ -48,6 +49,22 @@ class AppTest(unittest.TestCase):
         self.assertIn(
             "System requirements", self.client.get("/requirements").text
         )
+
+    def test_buds_monthly_pass_only_renders_on_buds_page(self) -> None:
+        pricing = self.client.get("/pricing").text
+        plans = self.client.get("/api/plans").json()["plans"]
+        self.assertNotIn("Monthly Pass", pricing)
+        self.assertNotIn("bud_month", {plan["id"] for plan in plans})
+        self.assertNotIn("₦70,000", pricing)
+
+        buds = self.client.get("/buds?token=test-buds")
+        self.assertEqual(buds.status_code, 200, buds.text)
+        self.assertIn("Monthly Pass", buds.text)
+        self.assertIn("₦70,000", buds.text)
+        self.assertIn("30 days", buds.text)
+        self.assertIn("2 hours of studio time per day for 30 days", buds.text)
+        self.assertIn("Spark Pass", buds.text)
+        self.assertIn("₦10,000", buds.text)
 
     def test_mock_checkout_to_activation(self) -> None:
         response = self.client.post(
@@ -394,7 +411,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(again.status_code, 200)
         self.assertEqual(again.json()["usedSeconds"], 0)
 
-    def test_gateway_rejects_starter_cloud_access(self) -> None:
+    def test_gateway_allows_starter_daily_cloud_access(self) -> None:
         headers = {"x-gateway-secret": "test-gateway-secret"}
         activated = self._activate_via_service(plan_id="starter")
         response = self.client.post(
@@ -406,8 +423,8 @@ class AppTest(unittest.TestCase):
             },
             headers=headers,
         )
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["code"], "cloud_not_included")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["limitSeconds"], 30 * 60)
 
     def test_production_refuses_mock_payments(self) -> None:
         settings = Settings(
