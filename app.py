@@ -9,11 +9,13 @@ purchase -> code -> activation flow can be exercised without live keys.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Form, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -76,6 +78,10 @@ class GatewaySessionRequest(GatewayEntitlementRequest):
     sessionId: str = Field(min_length=1, max_length=128)
 
 
+# M9: payment providers post small JSON bodies; anything larger is
+# rejected before buffering it for HMAC verification.
+MAX_WEBHOOK_BYTES = 64 * 1024
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     settings.validate_for_startup()
@@ -134,6 +140,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers.setdefault(
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
             )
+        # M10: pages that render the activation code or accept the buds
+        # secret must never be cached; claim/token query strings also stay
+        # out of shared caches.
+        path = request.url.path
+        if (
+            path in {"/checkout/success", "/mock/pay", "/buds"}
+            or "claim" in request.query_params
+            or "token" in request.query_params
+        ):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
         return response
 
     @app.exception_handler(LicenseError)
@@ -197,7 +214,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             or request.cookies.get("buds_token")
         )
         token = settings.buds_access_token
-        if not token or provided != token:
+        # Low: constant-time compare for the shared secret.
+        if not token or not constant_time_equals(provided or "", token):
             raise LicenseError(
                 "Page not found.",
                 status_code=404,
@@ -246,6 +264,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             key=_client_ip(request, settings),
             limit=settings.checkout_attempts_per_hour,
         )
+        # M3: private Buds (single-use) plans must not be purchasable
+        # through the public /checkout route without the buds token that
+        # gates /buds.
+        plan = get_plan(plan_id)
+        if plan is not None and plan.is_single_use:
+            buds_token = settings.buds_access_token
+            provided = (
+                request.query_params.get("token")
+                or request.cookies.get("buds_token")
+                or ""
+            )
+            if not buds_token or not constant_time_equals(provided, buds_token):
+                raise LicenseError("Choose a valid plan.", code="unknown_plan")
         order, claim = service.create_order(
             plan_id=plan_id,
             term=term,
@@ -315,9 +346,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resolved = reference or trxref or tx_ref
         if not resolved:
             raise LicenseError("The payment reference is missing.", code="missing_reference")
+        # M8: validate the reference shape before any outbound call; an
+        # unvalidated reference turned every callback hit into a provider
+        # request and could stall the event loop.
+        if not re.fullmatch(r"ml_[0-9a-f]{32}", resolved):
+            raise LicenseError(
+                "Unknown payment reference.",
+                status_code=404,
+                code="unknown_reference",
+            )
         try:
-            service.verify_and_fulfill(
-                reference=resolved, provider_name=settings.payment_provider
+            await run_in_threadpool(
+                service.verify_and_fulfill,
+                reference=resolved, provider_name=settings.payment_provider,
             )
         except LicenseError as exc:
             if claim:
@@ -344,7 +385,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if order["status"] != "paid" and not settings.is_mock_payments:
             # The webhook may be a little faster than the browser redirect.
             try:
-                service.verify_and_fulfill(
+                await run_in_threadpool(
+                    service.verify_and_fulfill,
                     reference=order["reference"],
                     provider_name=settings.payment_provider,
                 )
@@ -462,15 +504,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/health")
     async def api_health():
-        ready, reason = settings.payment_ready()
-        return {
-            "status": "ok",
-            "storage": "turso" if database.is_remote else "sqlite",
-            "paymentProvider": settings.payment_provider,
-            "paymentReady": ready,
-            "paymentReason": reason,
-            "time": iso(utcnow()),
-        }
+        # Low: the public health endpoint must not disclose the
+        # storage backend, payment provider, or readiness detail.
+        # Operators watch /healthz; this stays for uptime checks.
+        return {"status": "ok"}
 
     @app.get("/healthz")
     async def healthz():
@@ -481,7 +518,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def paystack_webhook(request: Request):
         if settings.payment_provider != "paystack":
             raise LicenseError("Paystack is not enabled.", status_code=404)
+        # M9: reject oversized bodies before buffering them;
+        # HMAC verification happens after the read.
+        if int(request.headers.get("content-length") or 0) > MAX_WEBHOOK_BYTES:
+            raise LicenseError("Webhook body too large.", status_code=413)
         body = await request.body()
+        if len(body) > MAX_WEBHOOK_BYTES:
+            raise LicenseError("Webhook body too large.", status_code=413)
         provider = build_payment_provider(settings)
         verification = provider.parse_webhook(request.headers, body)
         if verification is None:
@@ -498,7 +541,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def flutterwave_webhook(request: Request):
         if settings.payment_provider != "flutterwave":
             raise LicenseError("Flutterwave is not enabled.", status_code=404)
+        # M9: reject oversized bodies before buffering them;
+        # HMAC verification happens after the read.
+        if int(request.headers.get("content-length") or 0) > MAX_WEBHOOK_BYTES:
+            raise LicenseError("Webhook body too large.", status_code=413)
         body = await request.body()
+        if len(body) > MAX_WEBHOOK_BYTES:
+            raise LicenseError("Webhook body too large.", status_code=413)
         provider = build_payment_provider(settings)
         verification = provider.parse_webhook(request.headers, body)
         if verification is None:
@@ -522,15 +571,26 @@ def _client_ip(request: Request, settings: Settings) -> str:
     that overwrites the header with the real peer address.
     """
     if settings.trust_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded:
-            first = forwarded.split(",")[0].strip()
-            if first:
-                return first[:64]
-        cloudflare = request.headers.get("cf-connecting-ip", "").strip()
-        if cloudflare:
-            return cloudflare[:64]
+     # M7: prefer CF-Connecting-IP (Cloudflare overwrites it, so a
+     # client cannot smuggle one through the proxy) and otherwise take
+     # the RIGHTMOST XFF entry — appended by the trusted proxy.
+     # Leftmost entries are attacker-controlled. Direct hits to the
+     # origin can still spoof either header; keep the origin reachable
+     # only through Cloudflare.
+     cloudflare = request.headers.get("cf-connecting-ip", "").strip()
+     if cloudflare:
+      return cloudflare[:64]
+     forwarded = request.headers.get("x-forwarded-for", "")
+     if forwarded:
+      parts = [
+       part.strip()
+       for part in forwarded.split(",")
+       if part.strip()
+      ]
+      if parts:
+       return parts[-1][:64]
     return request.client.host if request.client else "unknown"
+
 
 
 def _order_for_claim(

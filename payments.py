@@ -6,6 +6,7 @@ created.
 """
 
 from __future__ import annotations
+import re
 
 import hashlib
 import hmac
@@ -143,6 +144,10 @@ class PaystackPaymentProvider:
         return str(url)
 
     def verify(self, reference: str) -> PaymentVerification:
+        # Low: the reference is interpolated into the outbound URL;
+        # reject anything that is not one of ours before the call.
+        if not re.fullmatch(r"ml_[0-9a-f]{32}", reference):
+            raise PaymentError("Unknown payment reference.")
         try:
             response = requests.get(
                 f"{self.api}/transaction/verify/{reference}",

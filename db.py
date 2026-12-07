@@ -87,12 +87,13 @@ CREATE TABLE IF NOT EXISTS usage_daily (
 );
 
 CREATE TABLE IF NOT EXISTS usage_events (
-    event_id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
     entitlement_id TEXT NOT NULL REFERENCES entitlements(id),
     code_id TEXT NOT NULL REFERENCES subscription_codes(id),
     day TEXT NOT NULL,
     seconds INTEGER NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (entitlement_id, event_id)
 );
 
 -- Cloud GPU minutes are a separate resource from studio time. Subscriptions
@@ -499,6 +500,7 @@ class Database:
             self._migrate_device_limit(connection)
             self._migrate_usage_heartbeat(connection)
             self._migrate_receipt_sent_at(connection)
+            self._migrate_usage_event_key(connection)
             # Re-create tables/indexes after a migration rebuilt them.
             _execute_script(connection, SCHEMA)
             connection.commit()
@@ -511,6 +513,53 @@ class Database:
         if "receipt_sent_at" in _columns(connection, "orders"):
             return
         connection.execute("ALTER TABLE orders ADD COLUMN receipt_sent_at TEXT")
+
+    def _migrate_usage_event_key(self, connection: Any) -> None:
+        """Re-key usage events per entitlement (H2).
+
+        Older databases keyed usage_events by event_id alone, so one
+        entitlement could suppress another's charges by replaying ids.
+        Rebuilds the table with PRIMARY KEY (entitlement_id, event_id),
+        preserving every recorded second.
+        """
+        sql = _table_sql(connection, "usage_events")
+        if not sql or "PRIMARY KEY (entitlement_id, event_id)" in sql:
+            return
+        connection.execute("PRAGMA foreign_keys = OFF")
+        try:
+            connection.execute("BEGIN")
+            connection.execute(
+                """
+                CREATE TABLE usage_events_new (
+                    event_id TEXT NOT NULL,
+                    entitlement_id TEXT NOT NULL REFERENCES entitlements(id),
+                    code_id TEXT NOT NULL REFERENCES subscription_codes(id),
+                    day TEXT NOT NULL,
+                    seconds INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (entitlement_id, event_id)
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO usage_events_new (
+                    event_id, entitlement_id, code_id, day, seconds, created_at
+                )
+                SELECT event_id, entitlement_id, code_id, day, seconds, created_at
+                FROM usage_events
+                """
+            )
+            connection.execute("DROP TABLE usage_events")
+            connection.execute(
+                "ALTER TABLE usage_events_new RENAME TO usage_events"
+            )
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.execute("PRAGMA foreign_keys = ON")
 
     def _migrate_usage_heartbeat(self, connection: Any) -> None:
         """Add the server-side heartbeat timestamp to existing installs.

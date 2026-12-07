@@ -642,14 +642,20 @@ class ServiceTest(unittest.TestCase):
             token=activated["token"], device_id="device-a", session_id="stale"
         )
         # No heartbeat for far longer than the stale window: the next request
-        # commits the reservation and closes the row exactly once.
+        # commits the reservation plus the capped tail gap (H1) and closes
+        # the row exactly once.
         self._age_session("stale", 600)
         state = self.service.validate_gateway_entitlement(
             token=activated["token"], device_id="device-a"
         )
-        self.assertEqual(state["usedSeconds"], 30)
+        expected = 30 + min(
+            600, self.service.settings.max_usage_delta_seconds
+        )
+        self.assertEqual(state["usedSeconds"], expected)
         self.assertEqual(state["reservedSeconds"], 0)
-        self.assertEqual(state["remainingSeconds"], 60 * 60 - 30)
+        self.assertEqual(
+            state["remainingSeconds"], 60 * 60 - expected
+        )
 
         with self.database.connect() as connection:
             row = connection.execute(

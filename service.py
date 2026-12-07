@@ -216,7 +216,19 @@ class LicenseService:
             row = connection.execute(
                 "SELECT * FROM orders WHERE claim_hash = ?", (hashed,)
             ).fetchone()
-        return _row(row) if row else None
+        order = _row(row) if row else None
+        if order is None:
+            return None
+        # M10: a claim URL is a bearer secret that lands in proxy logs and
+        # browser history, so unpaid claims expire: orders older than 7
+        # days stop resolving claims.
+        try:
+            age = (utcnow() - parse_iso(order["created_at"])).total_seconds()
+        except ValueError:
+            age = 0
+        if age > 7 * 24 * 3600 and order["status"] != "paid":
+            return None
+        return order
 
     def checkout_url(self, order: dict[str, Any], claim: str) -> str:
         try:
@@ -273,7 +285,25 @@ class LicenseService:
         if order["status"] == "paid":
             self._ensure_code(order)
             return order
-        if verification.amount_kobo and verification.amount_kobo < order["amount_kobo"]:
+        # M5: a zero/missing amount previously skipped the check
+        # entirely. A non-mock provider must report a real amount, and
+        # any reported amount must still cover the plan price (the mock
+        # adapter reports 0, which is only accepted because it cannot
+        # reach this path with a forged provider mismatch).
+        if provider_name != "mock" and not verification.amount_kobo:
+            raise LicenseError(
+                "The paid amount is missing.",
+                status_code=402,
+                code="amount_mismatch",
+            )
+        if verification.amount_kobo and (
+            verification.amount_kobo < order["amount_kobo"]
+        ):
+            raise LicenseError(
+                "The paid amount is less than the plan price.",
+                status_code=402,
+                code="amount_mismatch",
+            )
             raise LicenseError(
                 "The paid amount is less than the plan price.",
                 status_code=402,
@@ -284,6 +314,13 @@ class LicenseService:
         ):
             raise LicenseError(
                 "The payment currency does not match the order.",
+                status_code=402,
+                code="currency_mismatch",
+            )
+        if provider_name != "mock" and not verification.currency:
+            # M5: a real provider must confirm which currency it charged.
+            raise LicenseError(
+                "The payment currency is missing.",
                 status_code=402,
                 code="currency_mismatch",
             )
@@ -664,9 +701,14 @@ class LicenseService:
     ) -> dict[str, Any]:
         payload = self._verify_token(token, device_id)
         seconds = max(0, min(int(seconds), self.settings.max_usage_delta_seconds))
-        event_id = event_id.strip()[:96]
+        # H2: reject over-length ids instead of silently truncating
+        # them: truncated ids collide, and one collision suppresses
+        # charging for every later event sharing the prefix.
+        event_id = event_id.strip()
         if not event_id:
             raise LicenseError("A usage event id is required.", code="missing_event")
+        if len(event_id) > 96:
+            raise LicenseError("Usage event id is too long.", code="invalid_event")
         now = utcnow()
         with self.db.connect() as connection:
             row = connection.execute(
@@ -719,35 +761,47 @@ class LicenseService:
             plan = get_plan(entitlement["plan_id"])
             if plan is None:
                 raise LicenseError("Unknown plan.", code="unknown_plan")
+            # H2: dedupe on (entitlement_id, event_id) and keep billing
+            # the server-measured gap for replays. Only the client-reported
+            # seconds are deduped; a repeated eventId used to skip the
+            # charge while still refreshing last_usage_at, discarding the
+            # server-measured gap too.
             existing = connection.execute(
-                "SELECT 1 FROM usage_events WHERE event_id = ?", (event_id,)
+                "SELECT 1 FROM usage_events WHERE entitlement_id = ? "
+                "AND event_id = ?",
+                (entitlement["id"], event_id),
             ).fetchone()
-            if existing is None and charge > 0:
-                connection.execute(
-                    """
-                    INSERT INTO usage_events (
-                        event_id, entitlement_id, code_id, day, seconds, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        event_id,
-                        entitlement["id"],
-                        entitlement["code_id"],
-                        day,
-                        charge,
-                        iso(now),
-                    ),
+            if existing is not None:
+                charge = min(
+                    max(0, elapsed), self.settings.max_usage_delta_seconds
                 )
-                connection.execute(
-                    """
-                    INSERT INTO usage_daily (code_id, day, seconds, updated_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(code_id, day) DO UPDATE SET
-                        seconds = seconds + excluded.seconds,
-                        updated_at = excluded.updated_at
-                    """,
-                    (entitlement["code_id"], day, charge, iso(now)),
-                )
+            if charge > 0:
+                if existing is None:
+                    connection.execute(
+                        """
+                        INSERT INTO usage_events (
+                            event_id, entitlement_id, code_id, day, seconds, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            event_id,
+                            entitlement["id"],
+                            entitlement["code_id"],
+                            day,
+                            charge,
+                            iso(now),
+                        ),
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO usage_daily (code_id, day, seconds, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(code_id, day) DO UPDATE SET
+                            seconds = seconds + excluded.seconds,
+                            updated_at = excluded.updated_at
+                        """,
+                        (entitlement["code_id"], day, charge, iso(now)),
+                    )
             connection.execute(
                 "UPDATE entitlements SET last_usage_at = ? WHERE id = ?",
                 (iso(now), entitlement["id"]),
@@ -838,12 +892,17 @@ class LicenseService:
                 last_seen = now
             if last_seen >= cutoff:
                 continue
-            reserved = max(0, int(row["reserved_seconds"]))
-            if reserved:
-                # Commit to the day the session opened; an abandoned session
-                # from a previous day must not consume today's allowance.
+            # H1: an abandoned session also pays the gap between its
+            # last heartbeat and the reap, capped like the delta.
+            tail = int(max(0, (now - last_seen).total_seconds()))
+            tail = min(tail, self.settings.max_usage_delta_seconds)
+            charge = max(0, int(row["reserved_seconds"])) + tail
+            if charge:
+                # Commit to the day the session opened; an abandoned
+                # session from a previous day must not consume today's
+                # allowance.
                 self._commit_cloud_seconds(
-                    connection, code_id, row["period"], reserved, now
+                    connection, code_id, row["period"], charge, now
                 )
             connection.execute(
                 """
@@ -1248,12 +1307,22 @@ class LicenseService:
                     )
                 if session["status"] == "active":
                     reserved = max(0, int(session["reserved_seconds"]))
-                    if reserved:
+                    # H1: bill the interval between the last heartbeat and socket
+                    # close; otherwise a session ending before its first heartbeat
+                    # is free, and every session gets its tail free.
+                    try:
+                        last_seen = parse_iso(session["last_seen_at"])
+                        tail = int(max(0, (now - last_seen).total_seconds()))
+                    except ValueError:
+                        tail = 0
+                    tail = min(tail, self.settings.max_usage_delta_seconds)
+                    charge = reserved + tail
+                    if charge:
                         self._commit_cloud_seconds(
                             connection,
                             entitlement["code_id"],
                             session["period"],
-                            reserved,
+                            charge,
                             now,
                         )
                     connection.execute(

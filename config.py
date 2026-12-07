@@ -83,6 +83,11 @@ class Settings:
     cloud_session_stale_seconds: int = 120
     trust_proxy_headers: bool = False
 
+    # M4: explicit deployment intent. "production" enables the fail-closed
+    # startup checks even when PUBLIC_BASE_URL is http (TLS-terminating
+    # proxy) or spelled with different case.
+    environment: str = ""
+
     # Local testing only. Production refuses to start with the mock provider
     # unless this is explicitly enabled.
     allow_mock_payments: bool = False
@@ -103,7 +108,13 @@ class Settings:
 
     @property
     def is_production(self) -> bool:
-        return self.public_base_url.startswith("https://")
+        # M4: explicit ENVIRONMENT=production is authoritative; the HTTPS
+        # fallback must not be case-sensitive ("HTTPS://..." previously
+        # failed the check and silently downgraded the deployment to dev).
+        return (
+            self.environment.lower() == "production"
+            or self.public_base_url.lower().startswith("https://")
+        )
 
     @property
     def uses_default_license_secret(self) -> bool:
@@ -206,6 +217,7 @@ class Settings:
             ),
             trust_proxy_headers=_env("TRUST_PROXY_HEADERS", "0")
             in {"1", "true", "yes"},
+            environment=_env("ENVIRONMENT"),
             allow_mock_payments=_env("ALLOW_MOCK_PAYMENTS", "0")
             in {"1", "true", "yes"},
         )
