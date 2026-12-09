@@ -38,6 +38,9 @@ class Plan:
     # monthly pass is a single payment too, but its limits reset daily.
     is_lifetime: bool = False
     duration_days: int | None = None
+    # Weekly passes (e.g. the 30-day Monthly Pass): studio time comes
+    # out of one pool per ISO week, refilled each Monday 00:00 UTC.
+    weekly_hours: int | None = None
 
     def price_for(self, term: str) -> int:
         if self.is_single_use:
@@ -156,12 +159,12 @@ PLANS: dict[str, Plan] = {
         max_width=1920,
         max_height=1080,
         max_fps=30,
-        cloud_minutes=10,
+        cloud_minutes=0,
         features=(
             "2 hours total studio time (lifetime)",
             "1080p / 30 fps output",
             "1 device",
-            "10 cloud GPU minutes",
+            "Local engines only - no cloud GPU usage",
             "Real MeanVC2 & Beatrice v2 voice engines",
         ),
         is_single_use=True,
@@ -193,7 +196,7 @@ PLANS: dict[str, Plan] = {
     "bud_month": Plan(
         id="bud_month",
         name="Monthly Pass",
-        tagline="A fresh studio allowance every day for 30 days.",
+        tagline="Two hours of studio time every week for 30 days.",
         monthly_price_kobo=7_000_000,  # NGN 70,000
         daily_hours=2,
         max_devices=1,
@@ -202,7 +205,7 @@ PLANS: dict[str, Plan] = {
         max_fps=30,
         cloud_minutes=10,
         features=(
-            "2 hours of studio time per day for 30 days",
+            "2 hours of studio time per week for 30 days",
             "1080p / 30 fps output",
             "1 device",
             "10 cloud GPU minutes per day",
@@ -210,6 +213,7 @@ PLANS: dict[str, Plan] = {
         ),
         is_single_use=True,
         duration_days=30,
+        weekly_hours=2,
     ),
 }
 

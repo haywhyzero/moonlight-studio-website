@@ -307,12 +307,13 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(get_plan("creator").cloud_minutes, 60)
         self.assertEqual(get_plan("studio").cloud_minutes, 120)
 
-    def test_buds_monthly_plan_price_duration_and_daily_limits(self) -> None:
+    def test_buds_monthly_plan_price_duration_and_weekly_limits(self) -> None:
         plan = get_plan("bud_month")
         self.assertIsNotNone(plan)
         self.assertEqual(plan.name, "Monthly Pass")
         self.assertEqual(plan.monthly_price_kobo, 7_000_000)
         self.assertEqual(plan.duration_days, 30)
+        self.assertEqual(plan.weekly_hours, 2)
         self.assertEqual(plan.daily_hours, 2)
         self.assertEqual(plan.cloud_minutes, 10)
         self.assertEqual(plan.max_devices, 1)
@@ -341,6 +342,24 @@ class ServiceTest(unittest.TestCase):
             session_id="bud-month-session",
         )
         self.assertEqual(started["limitSeconds"], 10 * 60)
+
+    def test_buds_glow_pass_has_no_cloud_usage(self) -> None:
+        plan = get_plan("bud_glow")
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.cloud_minutes, 0)
+        self.assertIn("Local engines only - no cloud GPU usage", plan.features)
+
+        order, _ = self._paid_order(plan_id="bud_glow", term="single_use")
+        activated = self.service.activate(
+            code=self.service.code_for_order(order), device_id="device-a"
+        )
+        with self.assertRaises(LicenseError) as raised:
+            self.service.start_cloud_session(
+                token=activated["token"],
+                device_id="device-a",
+                session_id="glow-session",
+            )
+        self.assertEqual(raised.exception.code, "cloud_not_included")
 
     def test_add_months_clamps_end_of_month(self) -> None:
         start = utcnow().replace(

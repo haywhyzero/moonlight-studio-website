@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 try:
@@ -134,6 +134,7 @@ class LicenseService:
                     "isSingleUse": plan.is_single_use,
                     "isLifetime": plan.is_lifetime,
                     "durationDays": plan.duration_days,
+        "weeklyHours": plan.weekly_hours,
                     "terms": {
                         term: {
                             "label": spec["label"],
@@ -835,8 +836,17 @@ class LicenseService:
     # crashed gateway cannot hold allowance forever or double-charge a retry.
 
     @staticmethod
+    def _week_start(now: datetime) -> str:
+        return (now - timedelta(days=now.weekday())).date().isoformat()
+
+    @staticmethod
     def _cloud_period(plan: Plan, now: datetime) -> str:
-        return "lifetime" if plan.is_lifetime else now.date().isoformat()
+        if plan.is_lifetime:
+            return "lifetime"
+        if plan.weekly_hours:
+            # Weekly pass: one pool per ISO week, refilled each Monday.
+            return LicenseService._week_start(now)
+        return now.date().isoformat()
 
     @staticmethod
     def _cloud_limit_seconds(plan: Plan) -> int:
@@ -1424,6 +1434,23 @@ class LicenseService:
         plan: Plan,
         day: str,
     ) -> dict[str, Any]:
+        if plan.weekly_hours:
+            # Weekly pass: one pool per ISO week, refilled each Monday.
+            start = date.fromisoformat(day)
+            week_start = (start - timedelta(days=start.weekday())).isoformat()
+            row = connection.execute(
+                "SELECT COALESCE(SUM(seconds), 0) AS total FROM usage_daily"
+                " WHERE code_id = ? AND day >= ?",
+                (entitlement["code_id"], week_start),
+            ).fetchone()
+            used = int(row["total"]) if row else 0
+            limit = plan.weekly_hours * 3600
+            return {
+                "day": day,
+                "usedSeconds": used,
+                "limitSeconds": limit,
+                "remainingSeconds": max(0, limit - used),
+            }
         if plan.is_lifetime:
             # Lifetime total across every day — once exhausted, it's gone forever.
             total_row = connection.execute(

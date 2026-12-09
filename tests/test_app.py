@@ -62,7 +62,7 @@ class AppTest(unittest.TestCase):
         self.assertIn("Monthly Pass", buds.text)
         self.assertIn("₦70,000", buds.text)
         self.assertIn("30 days", buds.text)
-        self.assertIn("2 hours of studio time per day for 30 days", buds.text)
+        self.assertIn("2 hours of studio time per week for 30 days", buds.text)
         self.assertIn("Spark Pass", buds.text)
         self.assertIn("₦10,000", buds.text)
 
