@@ -81,6 +81,9 @@ class Settings:
     # considered abandoned. Its reserved seconds are committed once so a
     # crashed gateway cannot hold allowance forever.
     cloud_session_stale_seconds: int = 120
+    # Unpaid 'pending' orders older than this are purged at startup.
+    # Non-positive disables the purge.
+    pending_order_retention_days: int = 14
     trust_proxy_headers: bool = False
 
     # M4: explicit deployment intent. "production" enables the fail-closed
@@ -215,7 +218,8 @@ class Settings:
             cloud_session_stale_seconds=_env_int(
                 "CLOUD_SESSION_STALE_SECONDS", 120
             ),
-            trust_proxy_headers=_env("TRUST_PROXY_HEADERS", "0")
+            pending_order_retention_days=_env_int("PENDING_ORDER_RETENTION_DAYS", 14),
+    trust_proxy_headers=_env("TRUST_PROXY_HEADERS", "0")
             in {"1", "true", "yes"},
             environment=_env("ENVIRONMENT"),
             allow_mock_payments=_env("ALLOW_MOCK_PAYMENTS", "0")

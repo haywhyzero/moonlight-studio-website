@@ -92,6 +92,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     database.initialize()
     service = LicenseService(database, settings)
+    try:
+        service.purge_stale_pending_orders()
+    except Exception:  # noqa: BLE001 - cleanup must not block startup
+        pass
 
     app = FastAPI(
         title="Moonlight Studio License Service",

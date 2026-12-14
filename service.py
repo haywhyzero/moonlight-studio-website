@@ -231,6 +231,37 @@ class LicenseService:
             return None
         return order
 
+    def purge_stale_pending_orders(
+        self, *, retention_days: int | None = None, now: datetime | None = None
+    ) -> int:
+        """Delete unpaid orders abandoned past the retention window.
+
+        A cancelled hosted checkout never reaches verify_and_fulfill, so
+        the 'pending' row would otherwise live forever. Pending rows have
+        no child rows (codes/entitlements are only created by _ensure_code
+        on payment), so deletion cannot orphan a code. Rows must survive
+        long enough for the provider callback/webhook and the 7-day claim
+        expiry in get_order_by_claim; retention defaults to 14 days (2x).
+        'paid' rows are never touched. Non-positive retention disables
+        the purge. Runs at startup (see app.py); safe to call anytime.
+        """
+        days = (
+            self.settings.pending_order_retention_days
+            if retention_days is None
+            else retention_days
+        )
+        if days <= 0:
+            return 0
+        cutoff = iso((now or utcnow()) - timedelta(days=days))
+        with self.db.connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM orders WHERE status = 'pending' AND created_at < ?",
+                (cutoff,),
+            )
+            connection.commit()
+            deleted = cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
+        return int(deleted)
+
     def checkout_url(self, order: dict[str, Any], claim: str) -> str:
         try:
             provider = build_payment_provider(self.settings)

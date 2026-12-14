@@ -108,6 +108,58 @@ class ServiceTest(unittest.TestCase):
         )
         self.assertTrue(activation["token"])
 
+    def _backdate_order(self, reference: str, days: int) -> None:
+        with self.database.connect() as connection:
+            connection.execute(
+                "UPDATE orders SET created_at = ? WHERE reference = ?",
+                (iso(utcnow() - timedelta(days=days)), reference),
+            )
+            connection.commit()
+
+    def test_purge_stale_pending_orders_deletes_only_old_unpaid(self) -> None:
+        stale, _ = self.service.create_order(
+            plan_id="starter", term="monthly",
+            email="stale@example.com", provider="mock",
+        )
+        self._backdate_order(stale["reference"], days=30)
+        fresh, _ = self.service.create_order(
+            plan_id="starter", term="monthly",
+            email="fresh@example.com", provider="mock",
+        )
+        paid, _ = self._paid_order()
+        self._backdate_order(paid["reference"], days=30)
+
+        deleted = self.service.purge_stale_pending_orders()
+
+        self.assertEqual(deleted, 1)
+        self.assertIsNone(self.service.get_order(stale["reference"]))
+        self.assertIsNotNone(self.service.get_order(fresh["reference"]))
+        paid_after = self.service.get_order(paid["reference"])
+        self.assertIsNotNone(paid_after)
+        self.assertEqual(paid_after["status"], "paid")
+
+    def test_purge_stale_pending_orders_respects_retention_and_disable(self) -> None:
+        order, _ = self.service.create_order(
+            plan_id="starter", term="monthly",
+            email="buyer@example.com", provider="mock",
+        )
+        self._backdate_order(order["reference"], days=10)
+        # Within a 14-day retention window: kept.
+        self.assertEqual(
+            self.service.purge_stale_pending_orders(retention_days=14), 0
+        )
+        self.assertIsNotNone(self.service.get_order(order["reference"]))
+        # Non-positive retention disables the purge entirely.
+        self.assertEqual(
+            self.service.purge_stale_pending_orders(retention_days=0), 0
+        )
+        self.assertIsNotNone(self.service.get_order(order["reference"]))
+        # Shorter retention catches it up.
+        self.assertEqual(
+            self.service.purge_stale_pending_orders(retention_days=7), 1
+        )
+        self.assertIsNone(self.service.get_order(order["reference"]))
+
     def test_creator_code_activates_two_devices_with_shared_usage(self) -> None:
         order, _ = self._paid_order(plan_id="creator", term="monthly")
         code = self.service.code_for_order(order)
