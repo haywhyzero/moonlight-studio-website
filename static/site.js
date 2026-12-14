@@ -64,7 +64,28 @@
     });
   }
 
-  document.querySelectorAll("[data-copy]").forEach((button) => {
+  // Tutorial rail: highlight the chapter currently in view.
+const tutLinks = document.querySelectorAll("[data-tut-link]");
+const tutChapters = document.querySelectorAll("[data-tut-chapter]");
+if (tutLinks.length && tutChapters.length && "IntersectionObserver" in window) {
+ const byId = new Map(
+  Array.from(tutLinks).map((link) => [link.getAttribute("href"), link]),
+ );
+ const observer = new IntersectionObserver(
+  (entries) => {
+   entries.forEach((entry) => {
+    if (!entry.isIntersecting) return;
+    tutLinks.forEach((link) => link.classList.remove("active"));
+    const link = byId.get("#" + entry.target.id);
+    if (link) link.classList.add("active");
+   });
+  },
+  { rootMargin: "-96px 0px -70% 0px" },
+ );
+ tutChapters.forEach((chapter) => observer.observe(chapter));
+}
+
+document.querySelectorAll("[data-copy]").forEach((button) => {
     button.addEventListener("click", async () => {
       const target = document.querySelector(button.dataset.copy);
       if (!target) return;

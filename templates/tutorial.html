@@ -1,0 +1,291 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Getting started — Moonlight Studio{% endblock %}
+{% block description %}A step-by-step guide to installing Moonlight Studio, activating your code, downloading models, and going live in Discord, Zoom, OBS and Meet.{% endblock %}
+
+{% block content %}
+<div class="tut-shell">
+ <aside class="tut-rail" aria-label="Tutorial chapters">
+  <span class="tut-rail-label">In this guide</span>
+  <nav>
+   <a href="#install" data-tut-link><span class="tut-num">1</span>Install the app</a>
+   <a href="#requirements-check" data-tut-link><span class="tut-num">2</span>Requirements check</a>
+   <a href="#activate" data-tut-link><span class="tut-num">3</span>Activate your code</a>
+   <a href="#models" data-tut-link><span class="tut-num">4</span>Download models</a>
+   <a href="#video" data-tut-link><span class="tut-num">5</span>Set up video</a>
+   <a href="#voice" data-tut-link><span class="tut-num">6</span>Set up voice</a>
+   <a href="#live" data-tut-link><span class="tut-num">7</span>Go live in your call</a>
+  </nav>
+
+  <div class="tut-rail-note">
+   <p><strong>Before you start</strong></p>
+   <p>Windows 10 or 11, 64-bit, with a webcam and microphone. You will save your activation code from checkout.</p>
+   <p><a href="/requirements">Full system requirements</a></p>
+  </div>
+ </aside>
+
+ <article class="tut-body">
+  <header class="tut-head">
+   <span class="eyebrow">Getting started</span>
+   <h1>From download to first live session</h1>
+   <p class="lead">
+    Work through the chapters in order. You only do this once. After that,
+    opening the app and pressing <strong>Start Studio</strong> is all it takes.
+   </p>
+  </header>
+
+  <div class="tut-path" aria-label="How Moonlight Studio connects">
+   <div class="tut-path-node"><span class="tut-path-icon">{{ icon('camera') }}</span><span>Your webcam</span></div>
+   <span class="tut-path-arrow" aria-hidden="true"></span>
+   <div class="tut-path-node"><span class="tut-path-icon">{{ icon('mic') }}</span><span>Your microphone</span></div>
+   <span class="tut-path-arrow" aria-hidden="true"></span>
+   <div class="tut-path-node tut-path-node--studio"><span class="tut-path-icon">{{ icon('play') }}</span><span>Moonlight Studio</span></div>
+   <span class="tut-path-arrow" aria-hidden="true"></span>
+   <div class="tut-path-node"><span class="tut-path-icon">{{ icon('video-call') }}</span><span>Moonlight Virtual Camera</span></div>
+   <span class="tut-path-arrow" aria-hidden="true"></span>
+   <div class="tut-path-node"><span class="tut-path-icon">{{ icon('mic') }}</span><span>CABLE Output</span></div>
+   <span class="tut-path-arrow" aria-hidden="true"></span>
+   <div class="tut-path-node"><span class="tut-path-icon">{{ icon('users') }}</span><span>Discord, Zoom, OBS, Meet</span></div>
+  </div>
+
+  <section class="tut-chapter" id="install" data-tut-chapter data-title="Install the app">
+   <div class="tut-chapter-head">
+    <span class="tut-chapter-num" aria-hidden="true">01</span>
+    <div>
+     <h2>Install the app</h2>
+     <p class="tut-chapter-lede">This chapter covers the setup file and the shorter path that keeps downloads out of the way.</p>
+    </div>
+   </div>
+   <div class="tut-steps">
+    <article class="tut-step">
+     <h3>Download the setup</h3>
+     <p>Click <strong>Download for Windows</strong>. Your browser saves <strong>MoonlightStudio-Setup.exe</strong> to the Downloads folder.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Run the setup</h3>
+     <p>Open the file and accept the Windows prompt. If SmartScreen warns that the file is new, open <strong>More info</strong>, then <strong>Run anyway</strong>. Keep the default folder, then choose <strong>Install</strong>.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Launch Moonlight Studio</h3>
+     <p>Open the app from the Start menu or the desktop shortcut. The first launch opens the requirements check.</p>
+    </article>
+   </div>
+   <div class="notice info">
+    <strong>Skip it if you can.</strong> Moonlight Studio Camera, and VB-CABLE when it is not already on your PC,
+    come from downloads made for you during setup. Let those steps finish inside the app. They take a moment, but they put drivers and runtimes in the right places.
+   </div>
+  </section>
+
+  <section class="tut-chapter" id="requirements-check" data-tut-chapter data-title="Requirements check">
+   <div class="tut-chapter-head">
+    <span class="tut-chapter-num" aria-hidden="true">02</span>
+    <div>
+     <h2>Run the requirements check</h2>
+     <p class="tut-chapter-lede">The check confirms that this PC can run the app before you download anything large.</p>
+    </div>
+   </div>
+   <p>
+    The onboarding dialog checks Windows, processor, memory, disk, GPU, FFmpeg, Python, and VB-CABLE.
+    Items marked ready need nothing. Items marked missing or outdated offer a button to fix them now.
+   </p>
+   <div class="tut-steps">
+    <article class="tut-step">
+     <h3>Read each line</h3>
+     <p>A short line explains what each item is for. You do not need the details; you only need to know whether it asks for action.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Install what is missing</h3>
+     <p>Press <strong>Install</strong> on anything marked missing or outdated and leave the dialog open until it finishes. VB-CABLE ends with a Windows administrator prompt and a restart, so save your work in other apps first.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Continue to activation</h3>
+     <p>Press <strong>Continue</strong> when every line is green. If something cannot be fixed inside the dialog, finish the rest and open <strong>Models</strong> later to retry it.</p>
+    </article>
+   </div>
+  </section>
+
+  <section class="tut-chapter" id="activate" data-tut-chapter data-title="Activate your code">
+   <div class="tut-chapter-head">
+    <span class="tut-chapter-num" aria-hidden="true">03</span>
+    <div>
+     <h2>Activate your code</h2>
+     <p class="tut-chapter-lede">Your code is the 12-character string that ends in <span class="faint">-XXXX</span> groups, printed on the checkout success page and emailed to you.</p>
+    </div>
+   </div>
+   <div class="tut-steps">
+    <article class="tut-step">
+     <h3>Open the activation dialog</h3>
+     <p>It appears at startup after the requirements check. On later launches, open <strong>Settings &rarr; Account</strong> and choose <strong>Change code</strong>.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Paste the whole code</h3>
+     <p>Copy it from the success page rather than retyping it. Hyphens and spaces are ignored, so <strong>ML-XXXX-XXXX-XXXX</strong> and the same code without hyphens both work.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Confirm your plan</h3>
+     <p>Activation binds the code to this device and starts the term. <strong>Settings &rarr; Account</strong> shows the plan, expiry, daily limit, and how much time is left today. Every device on the code shares one daily pool.</p>
+    </article>
+   </div>
+   <div class="notice">
+    <strong>Moving to a new PC?</strong> Open <strong>Settings &rarr; Account</strong> on the old machine and choose
+    <strong>Remove this device</strong> to free its slot, then activate the same code on the new machine. Do not buy a second plan just to switch machines.
+   </div>
+  </section>
+
+  <section class="tut-chapter" id="models" data-tut-chapter data-title="Download models">
+   <div class="tut-chapter-head">
+    <span class="tut-chapter-num" aria-hidden="true">04</span>
+    <div>
+     <h2>Download the models you will use</h2>
+     <p class="tut-chapter-lede">Open <strong>Models</strong> in the sidebar. Each row downloads its own files and sets up its own Python environment, so one engine cannot break another.</p>
+    </div>
+   </div>
+   <div class="tut-steps">
+    <article class="tut-step">
+     <h3>Pick a row and press Download</h3>
+     <p>Local avatar rows include LivePortrait and InSwapper. Local voice rows include MeanVC2 and Seed-VC. Beatrice 2 appears here too; its packages are downloaded from the vendor into your own install because its terms forbid bundling.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Wait for the environment step</h3>
+     <p>The weights are only part of it. The app then creates a separate Python environment for that engine and installs its packages. This is the slow step, often several minutes. Leave the app open. Downloading on a later visit resumes rather than restarting.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Check the row turns ready</h3>
+     <p>When a row reads ready, that engine is installed. Repeat for the other engines you plan to use. You do not need every row; skip anything you will not run.</p>
+    </article>
+   </div>
+   <div class="notice info">
+    <strong>Cloud JoyAI needs no download here.</strong> It runs on our GPU. Your PC only needs Windows and a stable connection, and the first session asks for consent before frames leave your machine.
+   </div>
+  </section>
+
+  <section class="tut-chapter" id="video" data-tut-chapter data-title="Set up video">
+   <div class="tut-chapter-head">
+    <span class="tut-chapter-num" aria-hidden="true">05</span>
+    <div>
+     <h2>Set up video</h2>
+     <p class="tut-chapter-lede">Open <strong>Settings &rarr; Video</strong>. Changes apply the next time you start the Studio.</p>
+    </div>
+   </div>
+   <div class="tut-steps">
+    <article class="tut-step">
+     <h3>Choose your camera</h3>
+     <p>Pick your real webcam from the Camera list. Leave it on the first available camera if you only have one.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Choose a transformation engine</h3>
+     <p><strong>Camera only</strong> shows your webcam unchanged and needs no model. <strong>LivePortrait</strong> animates a still image as you move. <strong>InSwapper</strong> puts a reference face onto your live feed. <strong>Cloud &middot; JoyAI-Video-Edit</strong> runs on our GPU and needs a stable connection.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Add a reference image when your engine needs one</h3>
+     <p>LivePortrait and InSwapper take a clear, front-facing photo under Reference image. Choose one person, facing the camera, with the face filling most of the frame.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Set resolution and frame rate</h3>
+     <p>Start at your plan's cap inside the app: 720p at 30 fps is a safe place to begin. Higher settings are saved, but a session starts at the plan cap. If frames drop, lower the resolution before you lower anything else.</p>
+    </article>
+   </div>
+   <div class="notice info">
+    <strong>Nothing here starts the camera.</strong> Settings only save choices. Capture begins when you press <strong>Start Studio</strong>.
+   </div>
+  </section>
+
+  <section class="tut-chapter" id="voice" data-tut-chapter data-title="Set up voice">
+   <div class="tut-chapter-head">
+    <span class="tut-chapter-num" aria-hidden="true">06</span>
+    <div>
+     <h2>Set up your voice</h2>
+     <p class="tut-chapter-lede">Open <strong>Voice Studio</strong> from the Studio screen or the Voice Library. Changes apply the next time you press Start Studio; you do not need to restart the app.</p>
+    </div>
+   </div>
+   <div class="tut-steps">
+    <article class="tut-step">
+     <h3>Choose how much conversion you want</h3>
+     <p><strong>Original voice</strong> passes your microphone through unchanged. <strong>DSP effects</strong> run locally on any CPU. <strong>MeanVC2</strong> converts your voice on the CPU using a reference recording. <strong>Seed-VC</strong> needs a CUDA GPU for real-time conversion. <strong>Beatrice</strong> uses its official VST3 and a model pack you point the app at.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Record a reference voice</h3>
+     <p>For MeanVC2 and Seed-VC, either save a profile in the <strong>Voice Library</strong> or pick a recording: WAV, FLAC, MP3, M4A, OPUS or OGG. Use 10 to 30 seconds of one clean voice, no music and no echo. Until a reference is set, the session falls back to raw microphone audio and the app tells you.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Point the engine at its files</h3>
+     <p>MeanVC2 runs from your own checkout: set its folder, its Python interpreter, and its model. The app checks the environment when you press <strong>Check environment</strong>. Beatrice needs the path to its VST3 and a model pack. If either path is empty, the session stays on raw passthrough.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Confirm the virtual microphone</h3>
+     <p>Converted and passthrough audio both go to the configured virtual microphone, <strong>CABLE Output</strong> from VB-CABLE. In <strong>Settings &rarr; Audio</strong>, choose your real microphone first, then the virtual microphone output the other apps will select.</p>
+    </article>
+   </div>
+  </section>
+
+  <section class="tut-chapter" id="live" data-tut-chapter data-title="Go live in your call">
+   <div class="tut-chapter-head">
+    <span class="tut-chapter-num" aria-hidden="true">07</span>
+    <div>
+     <h2>Go live in your call</h2>
+     <p class="tut-chapter-lede">Start the Studio first, then pick Moonlight inside the app you are calling from.</p>
+    </div>
+   </div>
+   <div class="tut-steps">
+    <article class="tut-step">
+     <h3>Press Start Studio</h3>
+     <p>The dock shows your selected camera, microphone and voice engine. Press <strong>Start Studio</strong> and watch the preview. The readouts below it show FPS, capture, latency, dropped frames, CPU and RAM. Local model engines take a while to load on the first start.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Select Moonlight in your calling app</h3>
+     <p>In Discord, Zoom, OBS Studio or Google Meet, open the app's own settings and choose <strong>Moonlight Virtual Camera</strong> as the camera and <strong>CABLE Output</strong> as the microphone. That choice is different in every app, and it is the step people most often miss.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Check the preview, not just the call</h3>
+     <p>Confirm your avatar moves in the Moonlight preview, then confirm it again in the calling app's own preview. If the preview is right here and wrong there, the calling app is still pointed at your real camera or microphone.</p>
+    </article>
+    <article class="tut-step">
+     <h3>Stop the Studio when you are done</h3>
+     <p>Press stop in Moonlight Studio. Only running, processing time counts against your daily allowance; browsing settings and editing profiles do not.</p>
+    </article>
+   </div>
+
+   <div class="tut-trouble">
+    <h3>When the first session misbehaves</h3>
+    <div class="faq">
+     <details>
+      <summary>The calling app cannot see Moonlight</summary>
+      <p>Start Studio first. Moonlight Virtual Camera and CABLE Output only appear while a session runs, and VB-CABLE must be installed. Finish the requirements check, then restart the calling app and pick the devices again.</p>
+     </details>
+     <details>
+      <summary>People hear microphone audio, not converted audio</summary>
+      <p>Your calling app is probably still set to your real microphone. Set it to CABLE Output. If that is already right, open Voice Studio and confirm a mode other than Original voice is selected and any reference recording exists.</p>
+     </details>
+     <details>
+      <summary>The preview lags or frames drop</summary>
+      <p>Lower the resolution in Settings &rarr; Video, then start the Studio again. Local LivePortrait and InSwapper want a discrete DirectX 12 GPU; an integrated GPU works at lower frame rates. Cloud JoyAI moves the heavy work off your PC if your connection is stable.</p>
+     </details>
+     <details>
+      <summary>A voice engine fell back to raw audio</summary>
+      <p>That happens on purpose when the environment is incomplete: no reference recording, an empty MeanVC2 checkout, or missing Beatrice paths. Voice Studio says which one. Fix that path, then press Start Studio again.</p>
+     </details>
+     <details>
+      <summary>The app says the code was not found</summary>
+      <p>Check for missing characters. The code is 12 characters in four groups, and the ML- prefix is optional. Copy it from the success page rather than retyping it.</p>
+     </details>
+    </div>
+   </div>
+
+   <div class="panel tut-finish">
+    <h2>Ready when you are</h2>
+    <p class="lead">Install once, activate once, download the engines you will use. After that, Start Studio is the whole routine.</p>
+    <div class="hero-actions">
+     {% if download_url %}
+     <a class="btn btn-primary" href="/download/windows?direct=1">{{ icon('download') }}Download for Windows</a>
+     {% else %}
+     <a class="btn btn-primary" href="/pricing">View plans and pricing</a>
+     {% endif %}
+     <a class="btn btn-secondary" href="/pricing">View plans and pricing</a>
+     <a class="btn btn-ghost" href="/requirements">System requirements</a>
+    </div>
+   </div>
+  </section>
+
+ </article>
+</div>
+{% endblock %}

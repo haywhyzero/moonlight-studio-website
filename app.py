@@ -205,6 +205,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def requirements_page(request: Request):
         return templates.TemplateResponse("requirements.html", context(request))
 
+    @app.get("/tutorial", response_class=HTMLResponse)
+    async def tutorial_page(request: Request):
+        return templates.TemplateResponse("tutorial.html", context(request))
+
     @app.get("/activate", response_class=HTMLResponse)
     async def activate_page(request: Request):
         return templates.TemplateResponse("activate.html", context(request))
@@ -247,13 +251,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
     @app.get("/download/windows")
-    async def download_windows():
+    async def download_windows(request: Request):
         if not settings.download_url:
             raise LicenseError(
                 "The Windows build is not published yet. Check back soon.",
                 status_code=404,
                 code="download_unavailable",
             )
+        # A download click lands on the setup guide first; the guide passes
+        # ?direct=1 to reach the file.
+        if request.query_params.get("direct") != "1":
+            return RedirectResponse("/tutorial#install", status_code=302)
         return RedirectResponse(settings.download_url, status_code=307)
 
     @app.post("/checkout")
