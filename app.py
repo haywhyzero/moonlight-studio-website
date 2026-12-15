@@ -251,17 +251,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
     @app.get("/download/windows")
-    async def download_windows(request: Request):
+    async def download_windows():
         if not settings.download_url:
             raise LicenseError(
                 "The Windows build is not published yet. Check back soon.",
                 status_code=404,
                 code="download_unavailable",
             )
-        # A download click lands on the setup guide first; the guide passes
-        # ?direct=1 to reach the file.
-        if request.query_params.get("direct") != "1":
-            return RedirectResponse("/tutorial#install", status_code=302)
         return RedirectResponse(settings.download_url, status_code=307)
 
     @app.post("/checkout")
