@@ -191,6 +191,72 @@ class RemoteConnectionTest(unittest.TestCase):
                     ("evt-1", "mock", "now", "hash"),
                 )
 
+class _FlakyRemoteConnection(_FakeRemoteConnection):
+    """Raises a Turso stale-stream error on the first real query."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.raised = False
+
+    def execute(self, sql: str, parameters: object = ()) -> _FakeCursor:
+        statement = sql.strip().upper()
+        if (
+            not self.raised
+            and not statement.startswith("PRAGMA")
+            and not statement.startswith("BEGIN")
+        ):
+            self.raised = True
+            raise ValueError(
+                "Hrana: `api error: `status=404 Not Found, "
+                'body={"error":"stream not found: e5a504f7:19205aa6"}``"',
+            )
+        return super().execute(sql, parameters)
+
+    def test_stale_remote_connection_is_replaced_and_retried(self) -> None:
+        stale = _FlakyRemoteConnection()
+        fresh = _FakeRemoteConnection()
+        fake_module = types.SimpleNamespace(
+            connect=mock.Mock(side_effect=[stale, fresh])
+        )
+        patcher = mock.patch.object(db_module, "_libsql", fake_module)
+        self.addCleanup(patcher.stop)
+        patcher.start()
+        database = Database(
+            "unused.sqlite3",
+            remote_url="libsql://example.turso.io",
+            auth_token="token",
+        )
+
+        with database.connect() as connection:
+            connection.execute("SELECT id FROM entitlements WHERE id = ?", ("e1",))
+
+        self.assertEqual(fake_module.connect.call_count, 2)
+        self.assertTrue(stale.closed)
+        self.assertFalse(fresh.closed)
+
+    def test_stale_error_inside_transaction_is_not_retried(self) -> None:
+        stale = _FlakyRemoteConnection()
+        fresh = _FakeRemoteConnection()
+        fake_module = types.SimpleNamespace(
+            connect=mock.Mock(side_effect=[stale, fresh])
+        )
+        patcher = mock.patch.object(db_module, "_libsql", fake_module)
+        self.addCleanup(patcher.stop)
+        patcher.start()
+        database = Database(
+            "unused.sqlite3",
+            remote_url="libsql://example.turso.io",
+            auth_token="token",
+        )
+
+        with database.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            with self.assertRaises(ValueError):
+                connection.execute("SELECT id FROM entitlements")
+
+        self.assertEqual(fake_module.connect.call_count, 1)
+        self.assertFalse(stale.closed)
+
     def test_remote_block_requiring_auth_token(self) -> None:
         settings = Settings(
             database_path=Path("unused.sqlite3"),

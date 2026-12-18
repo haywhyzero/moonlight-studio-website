@@ -184,6 +184,16 @@ class Row:
         return f"Row({dict(zip(self._keys, self._values))!r})"
 
 
+def _is_stale_connection(exc: Exception) -> bool:
+    """True for libSQL transport errors, not SQL constraint failures.
+
+    Turso expires idle HTTP streams; the next request on the cached
+    connection answers ``404 stream not found``. Connection-level breaks
+    arrive as ``Hrana: api error`` messages.
+    """
+    lowered = str(exc).lower()
+    return "stream not found" in lowered or "hrana" in lowered
+
 def _translate_error(exc: Exception) -> Exception:
     """Map libSQL's ``ValueError`` constraint errors to ``IntegrityError``."""
     if isinstance(exc, sqlite3.IntegrityError):
@@ -272,15 +282,20 @@ class _LibsqlCursor:
 class _LibsqlConnection:
     """Expose the subset of ``sqlite3.Connection`` used by the service."""
 
-    def __init__(self, connection: Any):
+    def __init__(self, connection: Any, reconnect: Any = None):
         self._connection = connection
+        self._reconnect = reconnect
 
     def execute(
         self, sql: str, parameters: tuple[Any, ...] | list[Any] = ()
     ) -> _LibsqlCursor:
         try:
             cursor = self._connection.execute(sql, tuple(parameters))
-        except Exception as exc:  # noqa: BLE001 - re-raised below
+        except Exception as exc: # noqa: BLE001 - re-raised below
+            if self._retry_after_reconnect(exc):
+                return _LibsqlCursor(
+                    self._connection.execute(sql, tuple(parameters))
+                )
             translated = _translate_error(exc)
             if translated is exc:
                 raise
@@ -292,7 +307,11 @@ class _LibsqlConnection:
     ) -> _LibsqlCursor:
         try:
             cursor = self._connection.executemany(sql, list(parameters))
-        except Exception as exc:  # noqa: BLE001 - re-raised below
+        except Exception as exc: # noqa: BLE001 - re-raised below
+            if self._retry_after_reconnect(exc):
+                return _LibsqlCursor(
+                    self._connection.executemany(sql, list(parameters))
+                )
             translated = _translate_error(exc)
             if translated is exc:
                 raise
@@ -301,6 +320,28 @@ class _LibsqlConnection:
 
     def executescript(self, script: str) -> None:
         _execute_script(self, script)
+
+    def _retry_after_reconnect(self, exc: Exception) -> bool:
+        """True when the driver died mid-stream and was replaced.
+
+        Turso closes idle Hrana streams server-side; reusing the cached
+        connection afterwards answers ``stream not found``. Drop it, open
+        a fresh connection, and let the caller retry once. Statements
+        inside an open transaction are not retried: the new connection
+        would not carry the transaction, so the error surfaces instead.
+        """
+        if self._reconnect is None or not _is_stale_connection(exc):
+            return False
+        try:
+            if self.in_transaction:
+                return False
+            self._connection = self._reconnect()
+        except Exception: # noqa: BLE001 - keep the original error
+            return False
+        LOGGER.warning(
+            "Replaced a stale remote database connection: %s", exc
+        )
+        return True
 
     def cursor(self) -> _LibsqlCursor:
         return _LibsqlCursor(self._connection.cursor())
@@ -436,10 +477,28 @@ class Database:
                     timeout=15,
                     auth_token=self.auth_token,
                 )
-                connection = _LibsqlConnection(raw)
+                connection = _LibsqlConnection(
+                    raw, reconnect=self._reopen_remote
+                )
                 _configure_connection(connection, remote=True)
                 self._remote_connection = connection
             return self._remote_connection
+
+    def _reopen_remote(self) -> Any:
+        """Discard a stale remote connection and return a fresh raw one.
+
+        Called from the retry path in [_LibsqlConnection.execute]; the
+        reentrant lock is already held by the caller.
+        """
+        with self._lock:
+            stale = self._remote_connection
+            self._remote_connection = None
+            if stale is not None:
+                try:
+                    stale.close()
+                except Exception: # noqa: BLE001 - dead connection
+                    pass
+            return self._open_remote()._connection
 
     @contextmanager
     def connect(self) -> Iterator[Any]:
